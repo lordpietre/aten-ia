@@ -37,26 +37,35 @@ jobs:
     steps:
       - uses: actions/checkout@v5
 
+      - name: Use Debian bullseye archive (EOL)
+        run: |
+          # node:20-bullseye is EOL and deb.debian.org no longer serves all
+          # bullseye-security packages. Keep the glibc 2.31 build root but use
+          # the Debian archive for the remaining packages.
+          # TODO: migrate to a supported build root when the glibc 2.31
+          # baseline is raised.
+          sed -i 's|deb.debian.org/debian|archive.debian.org/debian|g; /bullseye-updates/d' /etc/apt/sources.list
+          echo 'Acquire::Check-Valid-Until "false";' > /etc/apt/apt.conf.d/99archive
+
       - name: Install system dependencies (x86_64)
         if: matrix.cross == false
         run: |
           apt-get update -y
           apt-get install -y --no-install-recommends \
             build-essential \
-            g++-9 \
-            gcc-9 \
             cmake \
             libssl-dev \
             clang \
             libclang-dev \
-            libgcc-9-dev \
             fakeroot \
             curl \
             git \
             pkg-config \
             ca-certificates
-          # Verify gcc-9 static libs exist (needed for ATEN_PORTABLE)
-          ls -la /usr/lib/gcc/x86_64-linux-gnu/9/libstdc++.a /usr/lib/gcc/x86_64-linux-gnu/9/libgomp.a
+          # ATEN_PORTABLE needs the static C++/OpenMP runtimes from the
+          # compiler that build.rs will actually use.
+          test -f "$(gcc -print-file-name=libstdc++.a)"
+          test -f "$(gcc -print-file-name=libgomp.a)"
 
       - name: Install system dependencies (aarch64 cross)
         if: matrix.cross == true
@@ -75,18 +84,24 @@ jobs:
             ca-certificates \
             gcc-aarch64-linux-gnu \
             g++-aarch64-linux-gnu \
-            crossbuild-essential-arm64 \
-            libstdc++-9-dev-arm64-cross \
             libgomp1-arm64-cross
-          # Verify cross static libs
-          ls -la /usr/lib/gcc-cross/aarch64-linux-gnu/9/libstdc++.a /usr/lib/gcc-cross/aarch64-linux-gnu/9/libgomp.a || \
-            ls -la /usr/lib/aarch64-linux-gnu/libstdc++.a /usr/lib/aarch64-linux-gnu/libgomp.a || true
+          # ATEN_PORTABLE needs the cross static C++/OpenMP runtimes from the
+          # compiler that build.rs will actually use.
+          test -f "$(aarch64-linux-gnu-gcc -print-file-name=libstdc++.a)"
+          test -f "$(aarch64-linux-gnu-gcc -print-file-name=libgomp.a)"
 
       - name: Install Rust
         uses: dtolnay/rust-toolchain@stable
         with:
           targets: ${{ matrix.target }}
           components: rustfmt, clippy
+
+      - name: Install pinned toolchain tools (native)
+        if: matrix.cross == false
+        run: |
+          TOOLCHAIN=$(sed -n 's/^channel = "\(.*\)"/\1/p' rust-toolchain.toml)
+          rustup toolchain install "$TOOLCHAIN" --profile minimal \
+            --component rustfmt --component clippy
 
       - name: Install cross target
         if: matrix.cross == true
@@ -111,7 +126,7 @@ jobs:
             -DGGML_VULKAN=OFF \
             -DGGML_NATIVE=OFF \
             -DCMAKE_BUILD_TYPE=Release
-          cmake --build build --config Release -j$(nproc)
+          cmake --build build --config Release -j"$(nproc)"
 
       - name: Build llama.cpp static libs (cross aarch64)
         if: matrix.cross == true
@@ -142,7 +157,7 @@ jobs:
             -DGGML_NATIVE=OFF \
             -DGGML_CPU_ARM_ARCH=armv8.2-a+dotprod \
             -DCMAKE_BUILD_TYPE=Release
-          cmake --build build --config Release -j$(nproc)
+          cmake --build build --config Release -j"$(nproc)"
 
       - name: Package llama static libs
         run: |

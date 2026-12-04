@@ -49,7 +49,7 @@ Override download repo: `LLAMA_LIBS_REPO=user/repo`.
 - **`--test-threads=1`** required; parallel tests race on `MODEL_PATH` env var
 - **First build** takes ~30 min (compiles llama.cpp from source); subsequent <1s if cached
 - **First run** triggers interactive setup wizard (model select, API config, language docs)
-- **`FileLock::acquire()`** creates `data_dir/.lock` with PID — concurrent instances rejected
+- **`FileLock::acquire()`** creates `data_dir/.lock` with PID + process start time — concurrent instances rejected; stale/PID-reused locks reclaimed
 - **`.env` loaded** before config via `dotenvy::dotenv().ok()`; optional
 - **`rustfmt.toml`** exists — enforces consistent formatting across machines/versions
 

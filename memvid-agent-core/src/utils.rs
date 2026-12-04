@@ -41,31 +41,165 @@ pub struct FileLock {
     path: PathBuf,
 }
 
+/// Parses a lock file. The current format is `aten-ia <pid> <starttime>`;
+/// older versions wrote `<pid>` or `aten-ia <pid>`.
+fn parse_lock_owner(content: &str) -> Option<(u32, Option<u64>)> {
+    let mut fields = content.split_whitespace();
+    let first = fields.next()?;
+    if first == "aten-ia" {
+        let pid = fields.next()?.parse().ok()?;
+        let started = fields.next().and_then(|value| value.parse().ok());
+        Some((pid, started))
+    } else {
+        Some((first.parse().ok()?, None))
+    }
+}
+
+/// Reads the state and start time of a process from `/proc/<pid>/stat`.
+#[cfg(target_os = "linux")]
+fn proc_stat(pid: u32) -> Option<(char, u64)> {
+    let stat = fs::read_to_string(format!("/proc/{pid}/stat")).ok()?;
+    // `comm` (field 2) may contain spaces and parentheses, so split on the
+    // last ')' to reach the fixed fields that follow it.
+    let rest = stat.rsplit_once(')')?.1;
+    let mut fields = rest.split_whitespace();
+    let state = fields.next()?.chars().next()?;
+    // State (field 3) was consumed above; the next field is ppid (field 4).
+    // starttime is field 22, i.e. index 18 among the remaining fields.
+    let start_time = fields.nth(18)?.parse().ok()?;
+    Some((state, start_time))
+}
+
+/// Whether `/proc/<pid>` looks like an aten-ia process. Used only for legacy
+/// lock files that do not record a process start time.
+#[cfg(target_os = "linux")]
+fn process_looks_like_aten_ia(pid: u32) -> bool {
+    let comm = fs::read_to_string(format!("/proc/{pid}/comm")).unwrap_or_default();
+    let exe = fs::read_link(format!("/proc/{pid}/exe"))
+        .map(|path| path.to_string_lossy().into_owned())
+        .unwrap_or_default();
+    let cmdline = fs::read(format!("/proc/{pid}/cmdline")).unwrap_or_default();
+    let argv0 = cmdline
+        .split(|byte| *byte == 0)
+        .next()
+        .map(|arg| String::from_utf8_lossy(arg).into_owned())
+        .unwrap_or_default();
+
+    [comm.trim(), exe.as_str(), argv0.as_str()]
+        .iter()
+        .any(|name| {
+            name.rsplit('/')
+                .next()
+                .unwrap_or(name)
+                .to_ascii_lowercase()
+                .contains("aten-ia")
+        })
+}
+
+/// Returns true only when the PID still belongs to the process that created
+/// the lock. The start time from `/proc/<pid>/stat` protects against PID reuse.
+fn lock_is_held(pid: u32, recorded_start: Option<u64>) -> bool {
+    if pid == std::process::id() {
+        // A second acquire in this same process must block, but a stale lock
+        // from a previous boot that happened to reuse this PID must not.
+        return match recorded_start {
+            Some(expected) => process_start_time(pid) == Some(expected),
+            None => true,
+        };
+    }
+
+    #[cfg(target_os = "linux")]
+    {
+        let Some((state, actual_start)) = proc_stat(pid) else {
+            return false;
+        };
+        // A zombie cannot own the data directory.
+        if state == 'Z' {
+            return false;
+        }
+        match recorded_start {
+            Some(expected) => actual_start == expected,
+            // Legacy locks have no start time. Do not trust a possibly reused
+            // PID: require the process to look like aten-ia.
+            None => process_looks_like_aten_ia(pid),
+        }
+    }
+
+    #[cfg(all(unix, not(target_os = "linux")))]
+    {
+        let _ = recorded_start;
+        unsafe { libc::kill(pid as libc::pid_t, 0) == 0 }
+    }
+
+    #[cfg(not(unix))]
+    {
+        let _ = recorded_start;
+        true
+    }
+}
+
+#[cfg(target_os = "linux")]
+fn process_start_time(pid: u32) -> Option<u64> {
+    proc_stat(pid).map(|(_, start_time)| start_time)
+}
+
+#[cfg(not(target_os = "linux"))]
+fn process_start_time(_pid: u32) -> Option<u64> {
+    None
+}
+
 impl FileLock {
     pub fn acquire(data_dir: &Path) -> Result<Self> {
         let path = data_dir.join(".lock");
         if path.exists() {
-            if let Ok(content) = std::fs::read_to_string(&path) {
-                let parts: Vec<&str> = content.split_whitespace().collect();
-                let pid_str = parts.last().unwrap_or(&"");
-                if let Ok(pid) = pid_str.parse::<u32>() {
-                    let proc_path = format!("/proc/{}", pid);
-                    if std::path::Path::new(&proc_path).exists() {
-                        anyhow::bail!("Another aten-ia instance is already running (PID {})", pid);
-                    }
+            let owner = std::fs::read_to_string(&path)
+                .ok()
+                .and_then(|content| parse_lock_owner(&content));
+
+            if let Some((pid, started)) = owner
+                && lock_is_held(pid, started)
+            {
+                anyhow::bail!("Another aten-ia instance is already running (PID {})", pid);
+            }
+
+            match std::fs::remove_file(&path) {
+                Ok(()) => {}
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+                Err(e) => {
+                    return Err(e).with_context(|| {
+                        format!("Failed to remove stale lock {}", path.display())
+                    });
                 }
             }
-            std::fs::remove_file(&path).ok();
         }
-        let file = std::fs::File::create_new(&path).with_context(|| {
+
+        let mut options = std::fs::OpenOptions::new();
+        options.write(true).create_new(true);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::OpenOptionsExt;
+            options.mode(0o600);
+        }
+        let mut file = options.open(&path).with_context(|| {
             format!(
                 "Another instance is already running in {}",
                 data_dir.display()
             )
         })?;
-        use std::io::Write;
-        writeln!(&file, "aten-ia {}", std::process::id())?;
-        file.sync_all()?;
+
+        let pid = std::process::id();
+        let result = match process_start_time(pid) {
+            Some(started) => writeln!(&mut file, "aten-ia {} {}", pid, started),
+            None => writeln!(&mut file, "aten-ia {}", pid),
+        }
+        .and_then(|()| file.sync_all());
+
+        if let Err(e) = result {
+            drop(file);
+            let _ = std::fs::remove_file(&path);
+            return Err(e).with_context(|| format!("Failed to write lock {}", path.display()));
+        }
+
         Ok(Self { path })
     }
 }
@@ -256,6 +390,102 @@ mod tests {
             assert_eq!(parts[0], "aten-ia");
             let pid: u32 = parts[1].parse().unwrap();
             assert_eq!(pid, std::process::id());
+        }
+    }
+
+    #[test]
+    fn file_lock_reclaims_malformed_lock() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(dir.path().join(".lock"), b"garbage").unwrap();
+
+        let lock = FileLock::acquire(dir.path()).expect("malformed lock must be reclaimable");
+        drop(lock);
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn file_lock_reclaims_lock_from_unrelated_live_process() {
+        use std::process::{Command, Stdio};
+
+        let dir = tempfile::tempdir().unwrap();
+        let mut child = Command::new("sleep")
+            .arg("30")
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+            .expect("spawn sleep");
+        std::fs::write(
+            dir.path().join(".lock"),
+            format!("aten-ia {}\n", child.id()),
+        )
+        .unwrap();
+
+        let lock =
+            FileLock::acquire(dir.path()).expect("a live PID that is not aten-ia must not block");
+
+        drop(lock);
+        let _ = child.kill();
+        let _ = child.wait();
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn file_lock_reclaims_pid_when_start_time_differs() {
+        use std::process::{Command, Stdio};
+
+        let dir = tempfile::tempdir().unwrap();
+        let mut child = Command::new("sleep")
+            .arg("30")
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+            .expect("spawn sleep");
+        // Same PID, impossible start time: simulates a PID reused after a
+        // reboot or after the original process exited.
+        std::fs::write(
+            dir.path().join(".lock"),
+            format!("aten-ia {} {}\n", child.id(), u64::MAX),
+        )
+        .unwrap();
+
+        let lock =
+            FileLock::acquire(dir.path()).expect("a reused PID must not block a new instance");
+
+        drop(lock);
+        let _ = child.kill();
+        let _ = child.wait();
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn file_lock_reclaims_own_pid_with_stale_start_time() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(
+            dir.path().join(".lock"),
+            format!("aten-ia {} {}\n", std::process::id(), u64::MAX),
+        )
+        .unwrap();
+
+        let lock = FileLock::acquire(dir.path())
+            .expect("a stale lock with our PID but another start time must not block");
+        drop(lock);
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn file_lock_records_process_start_time() {
+        let dir = tempfile::tempdir().unwrap();
+        {
+            let _lock = FileLock::acquire(dir.path()).unwrap();
+            let content = std::fs::read_to_string(dir.path().join(".lock")).unwrap();
+            let parts: Vec<&str> = content.split_whitespace().collect();
+            assert_eq!(parts.len(), 3, "lock should contain pid and start time");
+
+            let stat =
+                std::fs::read_to_string(format!("/proc/{}/stat", std::process::id())).unwrap();
+            let rest = stat.rsplit_once(')').unwrap().1;
+            let expected: u64 = rest.split_whitespace().nth(19).unwrap().parse().unwrap();
+            assert_eq!(parts[2].parse::<u64>().unwrap(), expected);
         }
     }
 

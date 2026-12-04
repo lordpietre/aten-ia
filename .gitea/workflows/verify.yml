@@ -26,12 +26,18 @@ jobs:
           apt-get update -y
           apt-get install -y --no-install-recommends \
             build-essential cmake libssl-dev clang libclang-dev \
-            libgomp-dev pkg-config groff
+            libgomp1 pkg-config groff
 
       - name: Install Rust
         uses: dtolnay/rust-toolchain@stable
         with:
           components: rustfmt, clippy
+
+      - name: Install pinned toolchain tools
+        run: |
+          TOOLCHAIN=$(sed -n 's/^channel = "\(.*\)"/\1/p' rust-toolchain.toml)
+          rustup toolchain install "$TOOLCHAIN" --profile minimal \
+            --component rustfmt --component clippy
 
       - name: Install cargo-audit
         uses: taiki-e/install-action@cargo-audit
@@ -41,5 +47,25 @@ jobs:
         with:
           key: verify
 
+      - name: Build llama.cpp static libs
+        run: |
+          cmake -B build -S llama-cpp-turboquant \
+            -DLLAMA_BUILD_TOOLS=OFF \
+            -DLLAMA_BUILD_EXAMPLES=OFF \
+            -DLLAMA_BUILD_TESTS=OFF \
+            -DLLAMA_BUILD_SERVER=OFF \
+            -DBUILD_SHARED_LIBS=OFF \
+            -DGGML_CUDA=OFF \
+            -DGGML_METAL=OFF \
+            -DGGML_VULKAN=OFF \
+            -DGGML_NATIVE=OFF \
+            -DCMAKE_BUILD_TYPE=Release
+          cmake --build build --config Release -j"$(nproc)"
+          mkdir -p llama-libs
+          find build -name "*.a" -exec cp {} llama-libs/ \;
+          ls -lh llama-libs/
+
       - name: Run verification suite
+        env:
+          LLAMA_LOCAL_LIBS: llama-libs
         run: ../scripts/ci/verify.sh

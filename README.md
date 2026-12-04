@@ -357,7 +357,8 @@ Por fidelidad se recomienda mantener `K` con precisión igual o mayor que `V` (p
 ```
 
 - Todas las escrituras son **atómicas**: escribir temporal → `fsync` → `rename` → `fsync` del directorio padre.
-- El **FileLock** rechaza instancias concurrentes y elimina locks obsoletos de procesos muertos (`/proc/<pid>`).
+- Las descargas de modelos se escriben en `<modelo>.part` y solo se renombran al completarse y validarse el GGUF (y el SHA-256 si está configurado); una descarga interrumpida no deja un `.gguf` parcial.
+- El **FileLock** rechaza instancias concurrentes y recupera locks obsoletos comprobando PID + hora de arranque del proceso (y el nombre en locks antiguos); también limpia locks corruptos o de PIDs reutilizados.
 - La sesión se vuelca a `.mv2` **cada 5 interacciones** y al salir (`Drop`), con recuento real de tokens vía el tokenizador del modelo.
 - El conocimiento se indexa en caliente en `knowledge_index.jsonl` y, además, se persiste en segmentos `.mv2`; `/reindex` reconstruye el índice desde estos últimos.
 

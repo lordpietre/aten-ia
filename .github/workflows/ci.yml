@@ -40,8 +40,8 @@ jobs:
         run: |
           sudo rm -f /var/lib/dpkg/lock-frontend /var/lib/dpkg/lock /var/cache/apt/archives/lock 2>/dev/null || true
           sudo dpkg --configure -a 2>/dev/null || true
-          for i in 1 2 3; do
-            sudo apt-get update -y && break || { sleep 5; continue; }
+          for _ in 1 2 3; do
+            if sudo apt-get update -y; then break; else sleep 5; fi
           done
           sudo apt-get install -y --no-install-recommends \
             cmake libssl-dev clang libclang-dev gcc
@@ -51,8 +51,8 @@ jobs:
         run: |
           sudo rm -f /var/lib/dpkg/lock-frontend /var/lib/dpkg/lock /var/cache/apt/archives/lock 2>/dev/null || true
           sudo dpkg --configure -a 2>/dev/null || true
-          for i in 1 2 3; do
-            sudo apt-get update -y && break || { sleep 5; continue; }
+          for _ in 1 2 3; do
+            if sudo apt-get update -y; then break; else sleep 5; fi
           done
           sudo apt-get install -y --no-install-recommends \
             cmake libssl-dev clang libclang-dev \
@@ -92,7 +92,7 @@ jobs:
             -DGGML_VULKAN=OFF \
             -DGGML_NATIVE=OFF \
             -DCMAKE_BUILD_TYPE=Release
-          cmake --build build --config Release -j$(nproc)
+          cmake --build build --config Release -j"$(nproc)"
 
       - name: Build llama.cpp static libs (cross aarch64)
         if: matrix.cross == true
@@ -122,7 +122,7 @@ jobs:
             -DGGML_NATIVE=OFF \
             -DGGML_CPU_ARM_ARCH=armv8.2-a \
             -DCMAKE_BUILD_TYPE=Release
-          cmake --build build --config Release -j$(nproc)
+          cmake --build build --config Release -j"$(nproc)"
 
       - name: Package llama static libs
         run: |

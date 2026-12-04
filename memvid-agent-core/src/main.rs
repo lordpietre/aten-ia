@@ -61,8 +61,9 @@ fn main() -> Result<()> {
         run_setup_wizard(&mut config, &catalog)?;
     }
 
-    models::ensure_model(&config.model)?;
-
+    // Take the data-directory lock before downloading/loading the model so
+    // two instances cannot race during startup. The guard is dropped on every
+    // normal error path, including a failed download.
     let _lock = match FileLock::acquire(&config.data_dir) {
         Ok(lock) => lock,
         Err(e) => {
@@ -76,6 +77,8 @@ fn main() -> Result<()> {
             std::process::exit(1);
         }
     };
+
+    models::ensure_model(&config.model)?;
 
     let spinner = indicatif::ProgressBar::new_spinner();
     spinner.set_style(

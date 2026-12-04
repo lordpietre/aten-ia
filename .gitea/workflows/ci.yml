@@ -77,7 +77,7 @@ jobs:
             -DGGML_VULKAN=OFF \
             -DGGML_NATIVE=OFF \
             -DCMAKE_BUILD_TYPE=Release
-          cmake --build build --config Release -j$(nproc)
+          cmake --build build --config Release -j"$(nproc)"
 
       - name: Build llama.cpp static libs (cross aarch64)
         if: matrix.cross == true
@@ -107,7 +107,7 @@ jobs:
             -DGGML_NATIVE=OFF \
             -DGGML_CPU_ARM_ARCH=armv8.2-a \
             -DCMAKE_BUILD_TYPE=Release
-          cmake --build build --config Release -j$(nproc)
+          cmake --build build --config Release -j"$(nproc)"
 
       - name: Package llama static libs
         run: |
