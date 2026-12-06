@@ -1,7 +1,7 @@
 {
-  "created_at": "2026-12-06T19:04:38.320597+00:00",
+  "created_at": "2026-12-06T19:49:25.031105+00:00",
   "platform": "Linux-6.8.0-151-generic-x86_64-with-glibc2.39",
-  "base_commit": "2b5a546c70d0b4b1b8dfe76f4785e9153056b9d9",
+  "base_commit": "c9bc3af96f1d24a8510d561286fc7b1cb4910af8",
   "environment": {
     "LLAMA_LOCAL_LIBS": "/home/x/proyectos/aten-ia/JULIA/.build/libs-avx2"
   },
@@ -17,9 +17,9 @@
         "--test-threads=1"
       ],
       "exit_code": 0,
-      "elapsed_seconds": 233.603,
+      "elapsed_seconds": 235.8,
       "log": "continuacion-sdd/motor-tests.log",
-      "log_sha256": "6734503acdf3cd4fdf26a6630a227820a394d42b64df6eb2d6af84c8bafe355a",
+      "log_sha256": "db3ac86673b2025cc1f3e1779c21ee0d354771686b2a051bb0c117f71e338bfa",
       "test_results": [
         {
           "status": "ok",
@@ -88,9 +88,9 @@
         "--test-threads=1"
       ],
       "exit_code": 0,
-      "elapsed_seconds": 16.504,
+      "elapsed_seconds": 18.284,
       "log": "continuacion-sdd/julia-tests.log",
-      "log_sha256": "5eb20058e96f725641769e6ab24f70ea36f7c2928fd9b6e694d196229e646bed",
+      "log_sha256": "95371d4f3c70dc081c89ac3ae6bcd56da1e4e7144328ff9cf632da8d5ec5f9de",
       "test_results": [
         {
           "status": "ok",
@@ -113,9 +113,9 @@
         "-v"
       ],
       "exit_code": 0,
-      "elapsed_seconds": 1.998,
+      "elapsed_seconds": 1.988,
       "log": "continuacion-sdd/python-tests.log",
-      "log_sha256": "34fbc1fb9c4bb9e3b6bd98524f057e2d9492480602783d0c7fb854fff5df1fc5",
+      "log_sha256": "8d9a49b6f150d308b78851ac9612f4c4864901f1684f6236a6ed1665bc076cd7",
       "tests_run": 107,
       "skipped": 2
     },
@@ -130,7 +130,7 @@
         "--check"
       ],
       "exit_code": 0,
-      "elapsed_seconds": 0.327,
+      "elapsed_seconds": 0.328,
       "log": "continuacion-sdd/motor-fmt.log",
       "log_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
       "test_results": []
@@ -146,7 +146,7 @@
         "--check"
       ],
       "exit_code": 0,
-      "elapsed_seconds": 0.37,
+      "elapsed_seconds": 0.348,
       "log": "continuacion-sdd/julia-fmt.log",
       "log_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
       "test_results": []
@@ -161,9 +161,9 @@
         "--lib"
       ],
       "exit_code": 0,
-      "elapsed_seconds": 14.985,
+      "elapsed_seconds": 13.515,
       "log": "continuacion-sdd/motor-clippy.log",
-      "log_sha256": "5a8d6071f5cbc39751771f4eb9fa6f16231e1b9c2c970c31aacd4d387b4e1916",
+      "log_sha256": "21539a8e62710106ac9a8f62e5c29e4eabf760b15ebf2461255b298160aae2ce",
       "test_results": []
     },
     {
@@ -175,7 +175,7 @@
         "--check"
       ],
       "exit_code": 0,
-      "elapsed_seconds": 0.022,
+      "elapsed_seconds": 0.02,
       "log": "continuacion-sdd/diff-check.log",
       "log_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
       "test_results": []
@@ -197,12 +197,12 @@
     "JULIA/tests/test_benchmark.py": "b2fb20f9ac7a3ec9f0085058d6c03bf669c01cead5cc72fd371d8af4dafd4f54",
     "JULIA/crear-deb.sh": "4dbfba449d647c9073bd8c78f0fcc4d141f059ea945050427984cd67a9926102",
     "JULIA/rust-toolchain.toml": "225350bd2d520f72e572834fd2615b1237ffe6eaf7b0f1fe59097444ae91f1cc",
-    "scripts/ci/check_sdd.py": "eadee4384b51ededf8136d1ef2d23f2755a975c8e9ef4f59cb57f7e0a286cb97",
+    "scripts/ci/check_sdd.py": "98d66b69759bb87ba1896929e8bc1ec7dd7028ac0ce390888672af5c7d2daf82",
     "scripts/ci/check_docs.py": "b35b0a1818f9dba93be2c36bcfc1d6233b95fc1988febbe18082031c49f76c5e",
     "scripts/ci/check_deb_sdd.py": "c34bd8d2338a6fd49c6f05276d54ac4f7a064e3ee8de2b449bb5da83daa747db",
     "scripts/ci/check_catalog_hf.py": "57a6be8437ea79e1f0428a2425ef939f8df7f3a0802572865067230e892347b9",
     "scripts/ci/download_catalog_model.py": "28e11181c1099f354cc8497c20eab550b0f9a2aff46d2e94ef733b0aa3bfda5f",
-    "scripts/ci/run_model_smoke.py": "0870ca749c6c0f578bcde945e110cc7676a04228037ce5895170cf68795ccb2d",
+    "scripts/ci/run_model_smoke.py": "70a3bd06210af7e532b047e23115c45ebb1ea92831110d0046aff7b8ce1fd227",
     "scripts/ci/check-docs.sh": "b5bb8fbff6611ac9f913cb09a36bafd201b4a6b0970c46fa950cc516bc878901",
     "scripts/ci/verify.sh": "757b3dd8e1c7121082699808670c01ea10697433f97ac59c6b50ef4029d9bcf6",
     ".github/workflows/ci.yml": "d426409dac9a2108cead7917746c7454e28d9c3edae4c924a7f5430cdc0cb1d7",

@@ -108,6 +108,8 @@ def validate_t3_evidence(catalog, evidence_dir):
                 raise ValueError(f"Paso T3 fallido en {path.name}: {step.get('action')}")
             if step.get("utf8_ok") is not True:
                 raise ValueError(f"UTF-8 T3 no verificado en {path.name}")
+            if step.get("markers_ok") is False:
+                raise ValueError(f"Marcadores de formato visibles en {path.name}")
     return len(files)
 
 

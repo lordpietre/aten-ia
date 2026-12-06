@@ -810,8 +810,9 @@ python3 scripts/ci/run_model_smoke.py \\
   --output /tmp/t3-gemma.json
 ```
 
-No evalúa calidad ni EOG; falla si un evento falta, está vacío o contiene U+FFFD.
-El paquete instala el mismo programa como `julia-smoke`; usa como `--backend` el binario instalado.
+No evalúa calidad ni EOG; falla si un evento falta, está vacío, contiene U+FFFD
+o muestra marcadores de formato como `<think>`. El paquete instala el mismo
+programa como `julia-smoke`; usa como `--backend` el binario instalado.
 
 ---
 

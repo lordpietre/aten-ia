@@ -22,6 +22,11 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 SYSTEM = "Eres una asistente local. Responde en español de forma clara y concisa."
+FORMAT_MARKERS = (
+    "<think", "</think", "<|im_start|>", "<|im_end|>", "<|endoftext|>",
+    "<start_of_turn>", "<end_of_turn>", "<|eot_id|>", "<|start_header_id|>",
+    "<|end_header_id|>", "[INST]", "[/INST]",
+)
 
 
 def sha256(path):
@@ -138,11 +143,20 @@ def step(backend, payload, expected, timeout):
         "ok": bool(text.strip()),
         "utf8_ok": "\ufffd" not in text,
         "utf8_non_ascii": any(ord(char) > 127 for char in text),
+        "format_markers": [
+            marker for marker in FORMAT_MARKERS if marker in text
+        ],
     }
+    result["markers_ok"] = not result["format_markers"]
     if not result["ok"]:
         raise RuntimeError(f"Evento {expected} vacío para {payload.get('action')}")
     if not result["utf8_ok"]:
         raise RuntimeError(f"U+FFFD en la respuesta de {payload.get('action')}")
+    if not result["markers_ok"]:
+        raise RuntimeError(
+            f"Marcadores visibles en {payload.get('action')}: "
+            + ", ".join(result["format_markers"])
+        )
     return result
 
 
