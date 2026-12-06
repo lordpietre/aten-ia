@@ -1,5 +1,5 @@
 {
-  "created_at": "2026-12-06T20:15:11.075294+00:00",
+  "created_at": "2026-12-06T20:54:55.663591+00:00",
   "platform": "Linux-6.8.0-151-generic-x86_64-with-glibc2.39",
   "status": "passed",
   "checks": [
@@ -31,7 +31,7 @@
     {
       "name": "evidence_hashes",
       "passed": true,
-      "output": "  ok    7 logs íntegros, 21 modelos validados, 21 licencias contrastadas, 15 evidencias T3, 51 archivos de evidencia y 27 fuentes con hash; 10 casos de integración y 9 fallos inyectados rechazados; smoke de Gemma 3 coherente\n"
+      "output": "  ok    7 logs íntegros, 21 modelos validados, 21 licencias contrastadas, 17 evidencias T3, 55 archivos de evidencia y 27 fuentes con hash; 10 casos de integración y 9 fallos inyectados rechazados; smoke de Gemma 3 coherente\n"
     },
     {
       "name": "packaging_syntax_and_diff",
@@ -43,8 +43,8 @@
   "source_sha256": {
     "SDD.md": "35c79bbd14d0adbe8b3ff41cc46fee914efa2166ab78cddd27ba03413f6b9eae",
     "JULIA/README.md": "e7caf971a348a6394ed93304645f45efc134f76112635741b7d75b809fcb9194",
-    "JULIA/docs/SDD-COMPATIBILIDAD-Y-BENCHMARK.md": "1b4e7cbd339f4d6cf95b754d9b06c4e431b93e2d666a46e746edf4b2859777a2",
-    "JULIA/docs/PLAN-PRUEBAS-Y-TRAZABILIDAD.md": "5f7d8d2bc566f5a144737ca0e3d530809344138e85e06b1ddfef9365dd9ff215",
+    "JULIA/docs/SDD-COMPATIBILIDAD-Y-BENCHMARK.md": "cc9409fb3b95837f5ac3265797b764ecc03c16c9694b04927e40f1acfb42b148",
+    "JULIA/docs/PLAN-PRUEBAS-Y-TRAZABILIDAD.md": "4fe82be4c44d115e150c14b616dccc46d4bcfe9376128ccedab174a37b05bf02",
     "scripts/ci/check_docs.py": "b35b0a1818f9dba93be2c36bcfc1d6233b95fc1988febbe18082031c49f76c5e",
     "scripts/ci/check_sdd.py": "98d66b69759bb87ba1896929e8bc1ec7dd7028ac0ce390888672af5c7d2daf82",
     "scripts/ci/check_deb_sdd.py": "c34bd8d2338a6fd49c6f05276d54ac4f7a064e3ee8de2b449bb5da83daa747db",
