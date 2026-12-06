@@ -1,0 +1,41 @@
+{
+  "checks": [
+    {
+      "case": "evidencia válida",
+      "kind": "valid",
+      "passed": true,
+      "detail": "El validador acepta el estado actual"
+    },
+    {
+      "case": "log alterado rechazado",
+      "kind": "injected",
+      "passed": true,
+      "detail": "Log modificado: diff-check"
+    },
+    {
+      "case": "matriz obsoleta rechazada",
+      "kind": "injected",
+      "passed": true,
+      "detail": "Matriz SDD desactualizada: gemma3-4b"
+    },
+    {
+      "case": "URL sin revisión rechazada",
+      "kind": "injected",
+      "passed": true,
+      "detail": "URL sin revisión fija en smollm2-360m"
+    },
+    {
+      "case": "ID duplicado rechazado",
+      "kind": "injected",
+      "passed": true,
+      "detail": "IDs duplicados en el catálogo"
+    },
+    {
+      "case": "requisito ausente rechazado",
+      "kind": "injected",
+      "passed": true,
+      "detail": "Falta trazabilidad de RF-11"
+    }
+  ],
+  "scope": "Validador SDD y fallos inyectados en una copia temporal; no repite la suite completa ni ejecuta CI remota"
+}

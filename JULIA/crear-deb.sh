@@ -27,6 +27,7 @@ else
   echo 'Aviso: no se incluye julia-backend-cuda; el paquete será solo CPU.' >&2
 fi
 install -m755 "$vosk_lib" "$stage/usr/lib/julia/libvosk.so"
+install -m755 "$project_dir/benchmark_models.py" "$stage/usr/bin/julia-benchmark"
 install -m644 "$project_dir/julia.py" "$project_dir/voz.py" \
   "$project_dir/conversation_store.py" "$project_dir/system_tools.py" \
   "$project_dir/agent_loop.py" "$stage/usr/lib/julia/"
@@ -64,6 +65,11 @@ DESKTOP
 readme="$project_dir/README.md"
 [[ -f "$readme" ]] || readme="$repo_dir/README.md"
 install -m644 "$readme" "$stage/usr/share/doc/julia-voz/README.md"
+mkdir -p "$stage/usr/share/doc/julia-voz/docs/evidencias"
+install -m644 "$project_dir"/docs/*.md "$stage/usr/share/doc/julia-voz/docs/"
+cp -a "$project_dir/docs/evidencias/." "$stage/usr/share/doc/julia-voz/docs/evidencias/"
+find "$stage/usr/share/doc/julia-voz/docs" -type d -exec chmod 755 {} +
+find "$stage/usr/share/doc/julia-voz/docs" -type f -exec chmod 644 {} +
 install -m644 "$repo_dir/LICENSE" "$stage/usr/share/doc/julia-voz/copyright"
 /usr/bin/python3 "$project_dir/recopilar-licencias.py" "$stage/usr/share/doc/julia-voz/licencias"
 cat > "$stage/usr/share/doc/julia-voz/THIRD-PARTY.txt" <<'LICENSES'
@@ -132,5 +138,19 @@ chmod 755 "$stage" "$stage/DEBIAN"
 mkdir -p "$output"
 package="$output/julia-voz_${version}_${arch}.deb"
 dpkg-deb --build --root-owner-group -Zxz "$stage" "$package"
+listing="$(dpkg-deb -c "$package")"
+for required in \
+  usr/share/doc/julia-voz/docs/SDD-COMPATIBILIDAD-Y-BENCHMARK.md \
+  usr/share/doc/julia-voz/docs/PLAN-PRUEBAS-Y-TRAZABILIDAD.md \
+  usr/share/doc/julia-voz/docs/evidencias/continuacion-sdd-verificacion.json \
+  usr/share/doc/julia-voz/docs/evidencias/integracion-sdd-checks.json \
+  usr/bin/julia-benchmark \
+  usr/lib/julia/julia.py; do
+  if ! grep -q " \./$required\$" <<<"$listing"; then
+    echo "Falta en el paquete: $required" >&2
+    exit 1
+  fi
+done
 (cd "$output" && sha256sum "$(basename "$package")" > "$(basename "$package").sha256")
 printf 'Paquete: %s\n' "$package"
+printf 'SDD incluida: %s\n' "$package"

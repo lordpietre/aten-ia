@@ -1,7 +1,7 @@
 use anyhow::{Context, Result};
 use colored::Colorize;
 use std::io::{Read, Write};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 const DEFAULT_MODEL_URL: &str = "https://huggingface.co/bartowski/SmolLM2-360M-Instruct-GGUF/resolve/main/SmolLM2-360M-Instruct-Q4_K_M.gguf";
@@ -27,8 +27,7 @@ fn verify_checksum(path: &Path, expected: &str) -> Result<()> {
     Ok(())
 }
 
-/// A valid model must start with the GGUF magic. This catches empty files,
-/// HTML error pages and other partial downloads that are not actual models.
+/// This is only a signature check, not a complete GGUF parser.
 fn is_gguf_file(path: &Path) -> bool {
     let mut magic = [0u8; 4];
     std::fs::File::open(path)
@@ -37,217 +36,194 @@ fn is_gguf_file(path: &Path) -> bool {
         .unwrap_or(false)
 }
 
+fn verify_model(path: &Path, expected: Option<&str>) -> Result<()> {
+    if let Some(expected) = expected {
+        verify_checksum(path, expected)?;
+    }
+    anyhow::ensure!(
+        is_gguf_file(path),
+        "El modelo {} no parece un GGUF válido; revisa el archivo antes de volver a intentarlo",
+        path.display()
+    );
+    Ok(())
+}
+
+/// Every attempt owns a unique sibling. Drop only removes that attempt's file.
+/// SIGKILL may leave an orphan, but never a partial file at the final path.
+struct PendingDownload(PathBuf);
+
+impl PendingDownload {
+    fn create(parent: &Path) -> Result<(Self, std::fs::File)> {
+        let path = parent.join(format!(".aten-model-{}.part", uuid::Uuid::new_v4()));
+        let file = std::fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&path)
+            .context("No se pudo crear el archivo temporal del modelo")?;
+        Ok((Self(path), file))
+    }
+
+    fn publish(&self, destination: &Path, expected: Option<&str>) -> Result<()> {
+        // Unlike rename on Unix, a hard link never overwrites a concurrent
+        // winner. Both names are on the same filesystem; the file is synced.
+        match std::fs::hard_link(&self.0, destination) {
+            Ok(()) => Ok(()),
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {
+                verify_model(destination, expected)
+                    .context("Otro proceso creó el destino durante la descarga")
+            }
+            Err(e) => Err(e).context("No se pudo publicar atómicamente el modelo descargado"),
+        }
+    }
+}
+
+impl Drop for PendingDownload {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_file(&self.0);
+    }
+}
+
+fn transfer<R, W, F, C>(
+    reader: &mut R,
+    writer: &mut W,
+    total: u64,
+    mut progress: F,
+    mut cancelled: C,
+) -> Result<u64>
+where
+    R: Read,
+    W: Write,
+    F: FnMut(u64, u64),
+    C: FnMut() -> bool,
+{
+    let mut downloaded = 0u64;
+    let mut reported = 0u64;
+    let mut buf = [0u8; 65536];
+    progress(0, total);
+    loop {
+        anyhow::ensure!(!cancelled(), "Descarga cancelada por el usuario");
+        let n = reader
+            .read(&mut buf)
+            .context("No se pudo leer el flujo de descarga")?;
+        if n == 0 {
+            break;
+        }
+        writer
+            .write_all(&buf[..n])
+            .context("No se pudo escribir el archivo del modelo")?;
+        downloaded += n as u64;
+        if downloaded - reported >= 1_048_576 {
+            progress(downloaded, total);
+            reported = downloaded;
+        }
+    }
+    anyhow::ensure!(
+        total == 0 || downloaded == total,
+        "Descarga incompleta: {} de {} bytes",
+        downloaded,
+        total
+    );
+    progress(downloaded, total);
+    Ok(downloaded)
+}
+
 pub fn ensure_model(model_config: &crate::config::ModelConfig) -> Result<()> {
     ensure_model_with_progress(model_config, |_, _| {})
 }
 
-/// Like `ensure_model`, but reports progress as `(downloaded, total)` bytes.
+/// Both startup and catalog downloads use this implementation.
 /// `total` is 0 when the server does not advertise a content length.
 pub fn ensure_model_with_progress<F>(
     model_config: &crate::config::ModelConfig,
-    mut progress: F,
+    progress: F,
 ) -> Result<()>
 where
     F: FnMut(u64, u64),
 {
-    let path = Path::new(&model_config.path);
-    if path.exists() {
-        if let Some(expected) = model_config.sha256.as_deref() {
-            verify_checksum(path, expected)?;
-        } else {
-            anyhow::ensure!(
-                is_gguf_file(path),
-                "El modelo {} no parece un GGUF válido; bórralo y vuelve a intentarlo",
-                path.display()
-            );
-        }
-        return Ok(());
-    }
+    ensure_model_download(
+        model_config,
+        progress,
+        crate::shutdown::is_shutdown_requested,
+    )
+}
 
+fn ensure_model_download<F, C>(
+    model_config: &crate::config::ModelConfig,
+    mut progress: F,
+    mut cancelled: C,
+) -> Result<()>
+where
+    F: FnMut(u64, u64),
+    C: FnMut() -> bool,
+{
+    let path = Path::new(&model_config.path);
+    let expected = model_config.sha256.as_deref();
+    if path.exists() {
+        // Never delete an existing model implicitly, even on a checksum error.
+        return verify_model(path, expected);
+    }
+    anyhow::ensure!(!cancelled(), "Descarga cancelada por el usuario");
     let url = model_config
         .download_url
         .as_deref()
         .unwrap_or(DEFAULT_MODEL_URL);
-    let parent = path.parent().unwrap_or(Path::new("."));
+    let parent = path
+        .parent()
+        .filter(|p| !p.as_os_str().is_empty())
+        .unwrap_or(Path::new("."));
     std::fs::create_dir_all(parent).context("No se pudo crear el directorio de modelos")?;
-
-    // Download to a temporary sibling and rename only after a complete,
-    // verified transfer. A killed process therefore never leaves a partial
-    // file at the final model path.
-    let temp_path = path.with_extension("part");
-    let _ = std::fs::remove_file(&temp_path);
-
-    let spinner = indicatif::ProgressBar::new_spinner();
-    spinner.set_style(
-        indicatif::ProgressStyle::default_spinner()
-            .template("{spinner:.cyan} {msg}")
-            .expect("Invalid spinner template"),
-    );
-    spinner.set_message("Conectando para descargar el modelo…");
-    spinner.enable_steady_tick(std::time::Duration::from_millis(80));
-
-    let resp = match download_agent().get(url).call() {
-        Ok(r) => r,
-        Err(e) => {
-            spinner.finish_with_message(format!("{} Descarga fallida", "✗".red()));
-            return Err(e).context("No se pudo iniciar la descarga del modelo");
-        }
-    };
-
-    let total: u64 = resp
-        .headers()
-        .get("content-length")
-        .and_then(|v| v.to_str().ok())
-        .and_then(|v| v.parse().ok())
-        .unwrap_or(0);
-
-    if total > 0 {
-        spinner.finish_and_clear();
-        let pb = indicatif::ProgressBar::new(total);
-        pb.set_style(
-            indicatif::ProgressStyle::default_bar()
-                .template("{msg}\n[{bar:40.cyan/blue}] {bytes}/{total_bytes} ({eta})")
-                .expect("Invalid progress bar template")
-                .progress_chars("##-"),
-        );
-        pb.set_message(format!(
-            "Descargando {} ({:.1} MB)",
-            model_config.name,
-            total as f64 / 1_048_576.0
-        ));
-
-        let mut out =
-            std::fs::File::create(&temp_path).context("No se pudo crear el archivo del modelo")?;
-        let mut downloaded: u64 = 0;
-        let mut reported: u64 = 0;
-        let mut buf = [0u8; 65536];
-        let mut reader = resp.into_body().into_reader();
-        progress(0, total);
-
-        loop {
-            if crate::shutdown::is_shutdown_requested() {
-                drop(out);
-                let _ = std::fs::remove_file(&temp_path);
-                pb.finish_with_message(format!("{} Descarga cancelada", "✗".red()));
-                anyhow::bail!("Descarga cancelada por el usuario");
-            }
-            let n = match reader.read(&mut buf) {
-                Ok(0) => break,
-                Ok(n) => n,
-                Err(e) => {
-                    drop(out);
-                    let _ = std::fs::remove_file(&temp_path);
-                    pb.finish_with_message(format!("{} Descarga fallida", "✗".red()));
-                    return Err(e).context("No se pudo leer el flujo de descarga");
-                }
-            };
-            if let Err(e) = out.write_all(&buf[..n]) {
-                drop(out);
-                let _ = std::fs::remove_file(&temp_path);
-                pb.finish_with_message(format!("{} Descarga fallida", "✗".red()));
-                return Err(e).context("No se pudo escribir el archivo del modelo");
-            }
-            downloaded += n as u64;
-            pb.set_position(downloaded);
-            if downloaded - reported >= 1_048_576 || downloaded == total {
-                reported = downloaded;
-                progress(downloaded, total);
-            }
-        }
-
-        if downloaded != total {
-            drop(out);
-            let _ = std::fs::remove_file(&temp_path);
-            pb.finish_with_message(format!("{} Descarga incompleta", "✗".red()));
-            anyhow::bail!(
-                "Descarga incompleta de {}: {} de {} bytes",
-                model_config.name,
-                downloaded,
-                total
+    let pb = indicatif::ProgressBar::new_spinner();
+    pb.set_message(format!("Descargando {}…", model_config.name));
+    pb.enable_steady_tick(Duration::from_millis(80));
+    let result = (|| -> Result<()> {
+        let resp = download_agent()
+            .get(url)
+            .call()
+            .context("No se pudo iniciar la descarga del modelo")?;
+        let total = resp
+            .headers()
+            .get("content-length")
+            .and_then(|v| v.to_str().ok())
+            .and_then(|v| v.parse().ok())
+            .unwrap_or(0);
+        if total > 0 {
+            pb.set_length(total);
+            pb.set_style(
+                indicatif::ProgressStyle::default_bar()
+                    .template("{msg}\n[{bar:40.cyan/blue}] {bytes}/{total_bytes} ({eta})")?
+                    .progress_chars("##-"),
             );
         }
-
+        let (pending, mut out) = PendingDownload::create(parent)?;
+        transfer(
+            &mut resp.into_body().into_reader(),
+            &mut out,
+            total,
+            |d, t| {
+                pb.set_position(d);
+                progress(d, t);
+            },
+            &mut cancelled,
+        )?;
         out.sync_all()
             .context("No se pudo sincronizar el archivo del modelo")?;
         drop(out);
-        pb.finish_with_message(format!("{} Modelo descargado", "✓".green()));
-        eprintln!();
+        verify_model(&pending.0, expected)?;
+        anyhow::ensure!(!cancelled(), "Descarga cancelada por el usuario");
+        pending.publish(path, expected)?;
+        drop(pending);
+        #[cfg(unix)]
+        std::fs::File::open(parent)
+            .and_then(|dir| dir.sync_all())
+            .context("El modelo se publicó, pero no se pudo sincronizar el directorio")?;
+        Ok(())
+    })();
+    if result.is_ok() {
+        pb.finish_with_message(format!("{} Modelo verificado y disponible", "✓".green()));
     } else {
-        spinner.set_message(format!("Descargando {}…", model_config.name));
-        let mut out =
-            std::fs::File::create(&temp_path).context("No se pudo crear el archivo del modelo")?;
-        let mut downloaded: u64 = 0;
-        let mut reported: u64 = 0;
-        let mut buf = [0u8; 65536];
-        let mut reader = resp.into_body().into_reader();
-        progress(0, 0);
-
-        loop {
-            if crate::shutdown::is_shutdown_requested() {
-                drop(out);
-                let _ = std::fs::remove_file(&temp_path);
-                spinner.finish_with_message(format!("{} Descarga cancelada", "✗".red()));
-                anyhow::bail!("Descarga cancelada por el usuario");
-            }
-            let n = match reader.read(&mut buf) {
-                Ok(0) => break,
-                Ok(n) => n,
-                Err(e) => {
-                    drop(out);
-                    let _ = std::fs::remove_file(&temp_path);
-                    spinner.finish_with_message(format!("{} Descarga fallida", "✗".red()));
-                    return Err(e).context("No se pudo leer el flujo de descarga");
-                }
-            };
-            if let Err(e) = out.write_all(&buf[..n]) {
-                drop(out);
-                let _ = std::fs::remove_file(&temp_path);
-                spinner.finish_with_message(format!("{} Descarga fallida", "✗".red()));
-                return Err(e).context("No se pudo escribir el archivo del modelo");
-            }
-            downloaded += n as u64;
-            if downloaded - reported >= 1_048_576 {
-                reported = downloaded;
-                progress(downloaded, 0);
-            }
-        }
-        progress(downloaded, 0);
-
-        out.sync_all()
-            .context("No se pudo sincronizar el archivo del modelo")?;
-        drop(out);
-        spinner.finish_with_message(format!("{} Modelo descargado", "✓".green()));
-        eprintln!();
+        pb.finish_with_message(format!("{} Descarga fallida o cancelada", "✗".red()));
     }
-
-    if let Some(expected) = model_config.sha256.as_deref() {
-        if let Err(e) = verify_checksum(&temp_path, expected) {
-            let _ = std::fs::remove_file(&temp_path);
-            return Err(e);
-        }
-        eprintln!("  {} Checksum verificado", "✓".green());
-    }
-
-    if !is_gguf_file(&temp_path) {
-        let _ = std::fs::remove_file(&temp_path);
-        anyhow::bail!(
-            "La descarga de {} no produjo un GGUF válido",
-            model_config.name
-        );
-    }
-
-    if let Err(e) = std::fs::rename(&temp_path, path) {
-        let _ = std::fs::remove_file(&temp_path);
-        return Err(e).with_context(|| {
-            format!("No se pudo mover el modelo descargado a {}", path.display())
-        });
-    }
-    // Make the rename durable before returning.
-    if let Ok(dir) = std::fs::File::open(parent) {
-        let _ = dir.sync_all();
-    }
-
-    Ok(())
+    result
 }
 
 #[cfg(test)]
@@ -357,7 +333,7 @@ mod tests {
         server.join().unwrap();
 
         assert_eq!(std::fs::read(&path).unwrap(), b"GGUFdownloaded model");
-        assert!(!dir.path().join("model.part").exists());
+        assert_no_pending(dir.path());
     }
 
     #[test]
@@ -394,7 +370,7 @@ mod tests {
 
         assert!(err.contains("SHA-256 no coincide"), "{err}");
         assert!(!path.exists(), "partial model must not be promoted");
-        assert!(!dir.path().join("model.part").exists());
+        assert_no_pending(dir.path());
     }
 
     #[test]
@@ -410,6 +386,212 @@ mod tests {
 
         assert!(err.to_lowercase().contains("descarga"), "{err}");
         assert!(!path.exists(), "truncated model must not be promoted");
-        assert!(!dir.path().join("model.part").exists());
+        assert_no_pending(dir.path());
+    }
+
+    fn assert_no_pending(dir: &Path) {
+        assert!(
+            std::fs::read_dir(dir).unwrap().all(|e| {
+                !e.unwrap()
+                    .file_name()
+                    .to_string_lossy()
+                    .starts_with(".aten-model-")
+            }),
+            "temporary downloads must be cleaned up"
+        );
+    }
+
+    #[test]
+    fn matching_checksum_does_not_bypass_gguf_signature() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("model.gguf");
+        let body = b"<html>not a model</html>";
+        std::fs::write(&path, body).unwrap();
+        let cfg = model_config(&path, Some(&crate::utils::sha256_digest(body)));
+        assert!(
+            ensure_model(&cfg)
+                .unwrap_err()
+                .to_string()
+                .contains("GGUF válido")
+        );
+        assert_eq!(std::fs::read(path).unwrap(), body);
+    }
+
+    #[test]
+    fn invalid_download_cleans_unique_temporary_file() {
+        let (url, server) = serve_once(b"<html>not a model</html>");
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("model.gguf");
+        let mut cfg = model_config(&path, None);
+        cfg.download_url = Some(url);
+        assert!(
+            ensure_model(&cfg)
+                .unwrap_err()
+                .to_string()
+                .contains("GGUF válido")
+        );
+        server.join().unwrap();
+        assert!(!path.exists());
+        assert_no_pending(dir.path());
+    }
+
+    #[test]
+    fn cancelled_download_cleans_temporary_and_preserves_other_attempts() {
+        let (url, server) = serve_once(b"GGUFdownloaded model");
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("model.gguf");
+        let old_partial = dir.path().join("model.part");
+        std::fs::write(&old_partial, b"another download").unwrap();
+        let mut cfg = model_config(&path, None);
+        cfg.download_url = Some(url);
+        let cancel = std::cell::Cell::new(false);
+        let err =
+            ensure_model_download(&cfg, |_, _| cancel.set(true), || cancel.get()).unwrap_err();
+        server.join().unwrap();
+        assert!(err.to_string().contains("cancelada"));
+        assert!(!path.exists());
+        assert_eq!(std::fs::read(old_partial).unwrap(), b"another download");
+        assert_no_pending(dir.path());
+    }
+
+    #[test]
+    fn cancellation_after_transfer_prevents_publication() {
+        let (url, server) = serve_once(b"GGUFdownloaded model");
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("model.gguf");
+        let mut cfg = model_config(&path, None);
+        cfg.download_url = Some(url);
+        let cancel = std::cell::Cell::new(false);
+        let result = ensure_model_download(
+            &cfg,
+            |d, _| {
+                assert!(!path.exists(), "unverified file must not be visible");
+                if d > 0 {
+                    cancel.set(true);
+                }
+            },
+            || cancel.get(),
+        );
+        server.join().unwrap();
+        assert!(result.unwrap_err().to_string().contains("cancelada"));
+        assert!(!path.exists());
+        assert_no_pending(dir.path());
+    }
+
+    #[test]
+    fn download_without_content_length_is_verified_and_reports_final_progress() {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("http://{}/model.gguf", listener.local_addr().unwrap());
+        let server = std::thread::spawn(move || {
+            let (mut stream, _) = listener.accept().unwrap();
+            let _ = stream.read(&mut [0u8; 1024]);
+            stream
+                .write_all(b"HTTP/1.1 200 OK\r\nConnection: close\r\n\r\nGGUFdata")
+                .unwrap();
+        });
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("model.gguf");
+        let mut cfg = model_config(&path, Some(&crate::utils::sha256_digest(b"GGUFdata")));
+        cfg.download_url = Some(url);
+        let mut seen = Vec::new();
+        ensure_model_with_progress(&cfg, |d, t| seen.push((d, t))).unwrap();
+        server.join().unwrap();
+        assert_eq!(seen, vec![(0, 0), (8, 0)]);
+        assert_eq!(std::fs::read(path).unwrap(), b"GGUFdata");
+        assert_no_pending(dir.path());
+    }
+
+    #[test]
+    fn concurrent_downloads_do_not_overwrite_or_delete_each_other() {
+        let body = b"GGUFconcurrent model";
+        let (url1, server1) = serve_once(body);
+        let (url2, server2) = serve_once(body);
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("model.gguf");
+        let barrier = std::sync::Arc::new(std::sync::Barrier::new(2));
+        let handles: Vec<_> = [url1, url2]
+            .into_iter()
+            .map(|url| {
+                let mut cfg = model_config(&path, Some(&crate::utils::sha256_digest(body)));
+                cfg.download_url = Some(url);
+                let barrier = barrier.clone();
+                std::thread::spawn(move || {
+                    ensure_model_with_progress(&cfg, |d, _| {
+                        if d == 0 {
+                            barrier.wait();
+                        }
+                    })
+                })
+            })
+            .collect();
+        for handle in handles {
+            handle.join().unwrap().unwrap();
+        }
+        server1.join().unwrap();
+        server2.join().unwrap();
+        assert_eq!(std::fs::read(path).unwrap(), body);
+        assert_no_pending(dir.path());
+    }
+
+    #[test]
+    fn concurrent_different_model_is_preserved_and_reported() {
+        let body = b"GGUFdesired model";
+        let (url, server) = serve_once(body);
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("model.gguf");
+        let mut cfg = model_config(&path, Some(&crate::utils::sha256_digest(body)));
+        cfg.download_url = Some(url);
+        let err = ensure_model_with_progress(&cfg, |d, _| {
+            if d == 0 {
+                std::fs::write(&path, b"GGUFother winner").unwrap();
+            }
+        })
+        .unwrap_err();
+        server.join().unwrap();
+        assert!(format!("{err:#}").contains("Otro proceso"));
+        assert_eq!(std::fs::read(path).unwrap(), b"GGUFother winner");
+        assert_no_pending(dir.path());
+    }
+
+    #[test]
+    fn transfer_propagates_disk_full_and_cleans_owned_temporary() {
+        struct DiskFull;
+        impl Write for DiskFull {
+            fn write(&mut self, _: &[u8]) -> std::io::Result<usize> {
+                Err(std::io::Error::from_raw_os_error(libc::ENOSPC))
+            }
+            fn flush(&mut self) -> std::io::Result<()> {
+                Ok(())
+            }
+        }
+        let dir = tempfile::tempdir().unwrap();
+        let result = (|| -> Result<()> {
+            let (_pending, _file) = PendingDownload::create(dir.path())?;
+            transfer(&mut &b"GGUFdata"[..], &mut DiskFull, 8, |_, _| {}, || false)?;
+            Ok(())
+        })();
+        let err = result.unwrap_err();
+        assert_eq!(
+            err.root_cause()
+                .downcast_ref::<std::io::Error>()
+                .unwrap()
+                .raw_os_error(),
+            Some(libc::ENOSPC)
+        );
+        assert_no_pending(dir.path());
+    }
+
+    #[test]
+    fn publication_failure_cleans_temporary_and_preserves_destination() {
+        let dir = tempfile::tempdir().unwrap();
+        let destination = dir.path().join("model.gguf");
+        let (pending, mut file) = PendingDownload::create(dir.path()).unwrap();
+        file.write_all(b"GGUFdata").unwrap();
+        drop(file);
+        std::fs::create_dir(&destination).unwrap();
+        assert!(pending.publish(&destination, None).is_err());
+        drop(pending);
+        assert!(destination.is_dir());
+        assert_no_pending(dir.path());
     }
 }

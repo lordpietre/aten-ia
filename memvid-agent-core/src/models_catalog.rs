@@ -1,8 +1,6 @@
 use crate::config;
-use anyhow::{Context, Result};
-use colored::Colorize;
+use anyhow::Result;
 use serde::{Deserialize, Serialize};
-use std::io::{Read, Write};
 use std::path::Path;
 use std::path::PathBuf;
 
@@ -41,168 +39,18 @@ impl ModelsCatalog {
 
     pub fn download(entry: &ModelEntry, target_dir: &Path) -> Result<PathBuf> {
         let target_path = model_path(target_dir, &entry.id);
-        if target_path.exists() {
-            if let Some(ref expected_sha) = entry.sha256 {
-                let actual_sha = crate::utils::compute_file_checksum(&target_path)?;
-                if &actual_sha != expected_sha {
-                    // Corrupt or tampered file: remove it and download again.
-                    let _ = std::fs::remove_file(&target_path);
-                } else {
-                    eprintln!(
-                        "  {} El modelo ya existe en {}",
-                        "✓".green(),
-                        target_path.display()
-                    );
-                    return Ok(target_path);
-                }
-            } else {
-                eprintln!(
-                    "  {} El modelo ya existe en {}",
-                    "✓".green(),
-                    target_path.display()
-                );
-                return Ok(target_path);
-            }
-        }
-
-        std::fs::create_dir_all(target_dir).context("No se pudo crear el directorio de modelos")?;
-
-        let spinner = indicatif::ProgressBar::new_spinner();
-        spinner.set_style(
-            indicatif::ProgressStyle::default_spinner()
-                .template("{spinner:.cyan} {msg}")
-                .expect("Invalid spinner template"),
-        );
-        spinner.set_message(format!("Conectando para descargar {}…", entry.name));
-        spinner.enable_steady_tick(std::time::Duration::from_millis(80));
-
-        let resp = match ureq::get(&entry.url).call() {
-            Ok(r) => r,
-            Err(e) => {
-                spinner.finish_with_message(format!("{} Descarga fallida", "✗".red()));
-                return Err(e).context("No se pudo iniciar la descarga del modelo");
-            }
+        let model_config = config::ModelConfig {
+            path: target_path.to_string_lossy().into_owned(),
+            name: entry.name.clone(),
+            n_ctx: entry.n_ctx_recommended,
+            n_gpu_layers: 0,
+            chat_template: entry.chat_template.clone(),
+            kv_type_k: "f16".to_string(),
+            kv_type_v: "f16".to_string(),
+            download_url: Some(entry.url.clone()),
+            sha256: entry.sha256.clone(),
         };
-
-        let total: u64 = resp
-            .headers()
-            .get("content-length")
-            .and_then(|v| v.to_str().ok())
-            .and_then(|v| v.parse().ok())
-            .unwrap_or(0);
-
-        spinner.finish_and_clear();
-
-        if total > 0 {
-            let pb = indicatif::ProgressBar::new(total);
-            pb.set_style(
-                indicatif::ProgressStyle::default_bar()
-                    .template("{msg}\n[{bar:40.cyan/blue}] {bytes}/{total_bytes} ({eta})")
-                    .expect("Invalid progress bar template")
-                    .progress_chars("##-"),
-            );
-            pb.set_message(format!(
-                "Descargando {} ({:.1} MB)",
-                entry.name,
-                total as f64 / 1_048_576.0
-            ));
-
-            let mut out = std::fs::File::create(&target_path)
-                .context("No se pudo crear el archivo del modelo")?;
-            let mut downloaded: u64 = 0;
-            let mut buf = [0u8; 65536];
-            let mut reader = resp.into_body().into_reader();
-
-            loop {
-                let n = match reader.read(&mut buf) {
-                    Ok(0) => break,
-                    Ok(n) => n,
-                    Err(e) => {
-                        drop(out);
-                        let _ = std::fs::remove_file(&target_path);
-                        pb.finish_with_message(format!("{} Descarga fallida", "✗".red()));
-                        return Err(e).context("No se pudo leer el flujo de descarga");
-                    }
-                };
-                if let Err(e) = out.write_all(&buf[..n]) {
-                    drop(out);
-                    let _ = std::fs::remove_file(&target_path);
-                    pb.finish_with_message(format!("{} Descarga fallida", "✗".red()));
-                    return Err(e).context("No se pudo escribir el archivo del modelo");
-                }
-                downloaded += n as u64;
-                pb.set_position(downloaded);
-            }
-
-            out.sync_all()
-                .context("No se pudo sincronizar el archivo del modelo")?;
-            drop(out);
-            pb.finish_with_message(format!("{} Modelo descargado", "✓".green()));
-            eprintln!();
-        } else {
-            let pb = indicatif::ProgressBar::new_spinner();
-            pb.set_style(
-                indicatif::ProgressStyle::default_spinner()
-                    .template("{spinner:.cyan} {msg}")
-                    .expect("Invalid spinner template"),
-            );
-            pb.set_message(format!("Descargando {}…", entry.name));
-            pb.enable_steady_tick(std::time::Duration::from_millis(80));
-
-            let mut out = std::fs::File::create(&target_path)
-                .context("No se pudo crear el archivo del modelo")?;
-            let mut buf = [0u8; 65536];
-            let mut reader = resp.into_body().into_reader();
-
-            loop {
-                let n = match reader.read(&mut buf) {
-                    Ok(0) => break,
-                    Ok(n) => n,
-                    Err(e) => {
-                        drop(out);
-                        let _ = std::fs::remove_file(&target_path);
-                        pb.finish_with_message(format!("{} Descarga fallida", "✗".red()));
-                        return Err(e).context("No se pudo leer el flujo de descarga");
-                    }
-                };
-                if let Err(e) = out.write_all(&buf[..n]) {
-                    drop(out);
-                    let _ = std::fs::remove_file(&target_path);
-                    pb.finish_with_message(format!("{} Descarga fallida", "✗".red()));
-                    return Err(e).context("No se pudo escribir el archivo del modelo");
-                }
-            }
-
-            out.sync_all()
-                .context("No se pudo sincronizar el archivo del modelo")?;
-            drop(out);
-            pb.finish_with_message(format!("{} Modelo descargado", "✓".green()));
-            eprintln!();
-        }
-
-        if let Some(ref expected_sha) = entry.sha256 {
-            let spinner = indicatif::ProgressBar::new_spinner();
-            spinner.set_style(
-                indicatif::ProgressStyle::default_spinner()
-                    .template("{spinner:.cyan} {msg}")
-                    .expect("Invalid spinner template"),
-            );
-            spinner.set_message("Verificando checksum…");
-            spinner.enable_steady_tick(std::time::Duration::from_millis(80));
-
-            let actual_sha = crate::utils::compute_file_checksum(&target_path)?;
-            spinner.finish_and_clear();
-
-            if &actual_sha != expected_sha {
-                let _ = std::fs::remove_file(&target_path);
-                anyhow::bail!(
-                    "SHA-256 mismatch: expected {}, got {}",
-                    expected_sha,
-                    actual_sha
-                );
-            }
-            eprintln!("  {} Checksum verificado", "✓".green());
-        }
+        crate::models::ensure_model(&model_config)?;
 
         Ok(target_path)
     }
@@ -271,7 +119,7 @@ mod tests {
         let catalog = ModelsCatalog::load();
         let entry = catalog.find("smollm2-360m");
         assert!(entry.is_some());
-        assert_eq!(entry.unwrap().chat_template, "chatml");
+        assert_eq!(entry.unwrap().chat_template, "auto");
     }
 
     #[test]
@@ -290,6 +138,19 @@ mod tests {
             assert!(!entry.description.is_empty());
             assert!(entry.size_mb > 0);
             assert!(entry.n_ctx_recommended > 0);
+            assert_eq!(entry.chat_template, "auto");
+            let checksum = entry
+                .sha256
+                .as_deref()
+                .expect("catalog model needs SHA-256");
+            assert!(checksum.len() == 64 && checksum.bytes().all(|b| b.is_ascii_hexdigit()));
+            let revision = entry
+                .url
+                .split("/resolve/")
+                .nth(1)
+                .and_then(|rest| rest.split('/').next())
+                .expect("fixed revision in URL");
+            assert!(revision.len() == 40 && revision.bytes().all(|b| b.is_ascii_hexdigit()));
         }
     }
 
@@ -307,7 +168,46 @@ mod tests {
         assert_eq!(cfg.model.path, "models/qwen2.5-0.5b.gguf");
         assert_eq!(cfg.model.name, entry.name);
         assert_eq!(cfg.model.n_ctx, entry.n_ctx_recommended);
-        assert_eq!(cfg.model.chat_template, "chatml");
+        assert_eq!(cfg.model.chat_template, "auto");
         assert!(config_path.exists());
+    }
+
+    #[test]
+    fn catalog_download_rejects_existing_invalid_file_without_removing_it() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut entry = ModelsCatalog::load().list()[0].clone();
+        entry.sha256 = None;
+        let path = model_path(dir.path(), &entry.id);
+        std::fs::write(&path, b"not a model").unwrap();
+        assert!(ModelsCatalog::download(&entry, dir.path()).is_err());
+        assert_eq!(std::fs::read(path).unwrap(), b"not a model");
+    }
+
+    #[test]
+    fn catalog_download_uses_verified_atomic_transfer() {
+        use std::io::{Read, Write};
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let mut entry = ModelsCatalog::load().list()[0].clone();
+        entry.url = format!("http://{}/model.gguf", listener.local_addr().unwrap());
+        entry.sha256 = Some(crate::utils::sha256_digest(b"GGUFdata"));
+        let server = std::thread::spawn(move || {
+            let (mut stream, _) = listener.accept().unwrap();
+            let _ = stream.read(&mut [0u8; 1024]);
+            stream
+                .write_all(
+                    b"HTTP/1.1 200 OK\r\nContent-Length: 8\r\nConnection: close\r\n\r\nGGUFdata",
+                )
+                .unwrap();
+        });
+        let dir = tempfile::tempdir().unwrap();
+        let path = ModelsCatalog::download(&entry, dir.path()).unwrap();
+        server.join().unwrap();
+        assert_eq!(std::fs::read(&path).unwrap(), b"GGUFdata");
+        assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 1);
+        // A cache hit needs no server, but must still check the hash.
+        assert_eq!(ModelsCatalog::download(&entry, dir.path()).unwrap(), path);
+        std::fs::write(&path, b"GGUFmodified").unwrap();
+        assert!(ModelsCatalog::download(&entry, dir.path()).is_err());
+        assert_eq!(std::fs::read(path).unwrap(), b"GGUFmodified");
     }
 }

@@ -51,6 +51,15 @@ if [[ "${VERIFY_RELEASE:-0}" == "1" ]]; then
     ./target/release/aten-ia --self-test
 fi
 
+step "JULIA: metadata, formato y pruebas del backend"
+cd "$ROOT/JULIA"
+cargo metadata --locked --format-version 1 >/dev/null
+cargo +1.100.0 fmt --all -- --check
+cargo test --locked -- --test-threads=1
+
+step "JULIA: pruebas Python"
+/usr/bin/python3 -m unittest discover -s tests -v
+
 step "documentation checks"
 "$ROOT/scripts/ci/check-docs.sh"
 

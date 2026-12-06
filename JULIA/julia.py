@@ -197,19 +197,67 @@ def apply_model(model_id, models=None, config=None):
     model = config.get('model') if isinstance(config.get('model'), dict) else {}
     current_path = model.get('path') if isinstance(model.get('path'), str) else ''
     if model.get('name') == entry.get('name') and current_path and Path(current_path).is_file():
-        return False
+        desired = entry.get('chat_template') or 'auto'
+        current_template = model.get('chat_template')
+        if current_template == desired or (isinstance(current_template, str)
+                                           and current_template.startswith('manual:')):
+            return False
+        model['chat_template'] = desired
+        config['model'] = model
+        write_config(config)
+        return True
     path = HOME / 'models' / f"{entry['id']}.gguf"
     model.update({
         'path': str(path),
         'name': entry['name'],
         'n_ctx': int(entry.get('n_ctx_recommended') or model.get('n_ctx') or 4096),
-        'chat_template': entry.get('chat_template') or model.get('chat_template') or 'chatml',
+        'chat_template': entry.get('chat_template') or 'auto',
         'download_url': entry['url'],
         'sha256': entry.get('sha256'),
     })
     config['model'] = model
     write_config(config)
     return True
+
+
+def validate_inference_settings(context, batch, layers):
+    for value, minimum, maximum, name in (
+            (context, 128, 1048576, 'Contexto'),
+            (batch, 1, 2048, 'Lote'), (layers, 0, 999, 'Capas GPU')):
+        if type(value) is not int or not minimum <= value <= maximum:
+            raise ValueError(f'{name}: valor fuera de rango ({minimum}–{maximum})')
+    if batch > context:
+        raise ValueError('El lote no puede superar el contexto')
+
+
+def apply_inference_settings(config, context, batch, layers):
+    """Validate before persisting; preserve model identity and unrelated settings."""
+    validate_inference_settings(context, batch, layers)
+    import copy
+    updated = copy.deepcopy(config)
+    model = updated.setdefault('model', {})
+    desktop = updated.setdefault('julia_inference', {})
+    model.update(n_ctx=context, n_gpu_layers=layers)
+    desktop['n_batch'] = batch
+    if updated == config:
+        return False
+    write_config(updated)
+    config.clear()
+    config.update(updated)
+    return True
+
+
+def inference_environment(config, backend, environment):
+    env = dict(environment)
+    model = config.get('model', {})
+    desktop = config.get('julia_inference', {})
+    if 'cuda' in backend.name:
+        env.setdefault('JULIA_N_GPU_LAYERS', str(model.get('n_gpu_layers', 999)))
+    else:
+        env['JULIA_N_GPU_LAYERS'] = '0'
+    if 'n_batch' in desktop:
+        env.setdefault('ATEN_N_BATCH', str(desktop['n_batch']))
+    return env
 
 
 def map_url(place, provider='osm'):
@@ -963,6 +1011,27 @@ class Julia:
             gpu.set_active(True)
         else:
             cpu.set_active(True)
+        advanced = Gtk.Expander(label='Inferencia: contexto, lote y capas GPU')
+        grid = Gtk.Grid(column_spacing=12, row_spacing=6)
+        model_config = config.get('model', {})
+        desktop_config = config.get('julia_inference', {})
+        controls = []
+        for row, (title, low, high, value) in enumerate((
+                ('Contexto (tokens)', 128, 1048576, model_config.get('n_ctx', 4096)),
+                ('Lote de entrada', 1, 2048, desktop_config.get('n_batch', min(2048, model_config.get('n_ctx', 4096)))),
+                ('Capas GPU solicitadas', 0, 999, model_config.get('n_gpu_layers', 999)))):
+            control = Gtk.SpinButton.new_with_range(low, high, 1)
+            control.set_value(value)
+            grid.attach(label(title, 'julia-meta'), 0, row, 1, 1)
+            grid.attach(control, 1, row, 1, 1)
+            controls.append(control)
+        explanation = label('Se aplican al reiniciar. En CPU se usan 0 capas GPU. '
+                            'Las variables MODEL_CTX, ATEN_N_BATCH y JULIA_N_GPU_LAYERS '
+                            'del entorno tienen prioridad. Un contexto mayor requiere más memoria.', 'julia-meta')
+        explanation.set_line_wrap(True)
+        grid.attach(explanation, 0, 3, 2, 1)
+        advanced.add(grid)
+        box.pack_start(advanced, False, False, 0)
         box.pack_start(label('Mapas', 'julia-empty-title'), False, False, 0)
         map_note = label(
             'Proveedor del mapa incrustado. OpenStreetMap no necesita clave; '
@@ -980,10 +1049,16 @@ class Julia:
         mode = 'cuda' if gpu.get_active() else 'cpu'
         provider_id = provider.get_active_id() or 'osm'
         selected_model = model_combo.get_active_id() if model_combo is not None else None
+        inference_values = [control.get_value_as_int() for control in controls]
         dialog.destroy()
         if response == Gtk.ResponseType.OK:
             if self.busy:
                 self.set_status('Espera a que termine la tarea actual para cambiar la configuración.')
+                return False
+            try:
+                validate_inference_settings(*inference_values)
+            except ValueError as exc:
+                self.set_status(str(exc))
                 return False
             try:
                 write_map_provider(provider_id)
@@ -995,6 +1070,12 @@ class Julia:
                     model_changed = apply_model(selected_model, models, config)
                 except (OSError, ValueError) as exc:
                     self.set_status('No se pudo guardar el modelo: ' + str(exc))
+                    return False
+            try:
+                model_changed = apply_inference_settings(config, *inference_values) or model_changed
+            except (OSError, ValueError) as exc:
+                self.set_status('No se pudo guardar la inferencia: ' + str(exc))
+                return False
             restarted = self._apply_backend_mode(mode)
             if model_changed and not restarted:
                 self._restart_engine()
@@ -1905,21 +1986,39 @@ class Julia:
             self.handle({'type': 'error', 'text': 'No puedo comunicarme con el motor: ' + str(exc)})
 
     def start_backend(self):
-        env = os.environ.copy()
-        if 'cuda' in self.backend.name:
-            env['JULIA_N_GPU_LAYERS'] = '999'
-        else:
-            env.pop('JULIA_N_GPU_LAYERS', None)
+        env = inference_environment(read_config(), self.backend, os.environ)
         process = None
         try:
             process = subprocess.Popen([str(self.backend)], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
-                                       stderr=subprocess.DEVNULL, text=True, bufsize=1, env=env)
+                                       stderr=subprocess.PIPE, text=True, bufsize=1, env=env)
             self.process = process
+            stderr_tail = ['']
+
+            def read_stderr():
+                try:
+                    while True:
+                        chunk = process.stderr.read(1024)
+                        if not chunk:
+                            break
+                        stderr_tail[0] = (stderr_tail[0] + chunk)[-4000:]
+                except (OSError, ValueError):
+                    pass
+
+            stderr_thread = threading.Thread(target=read_stderr, daemon=True)
+            stderr_thread.start()
             for line in process.stdout:
                 try:
                     GLib.idle_add(self.handle, json.loads(line))
                 except json.JSONDecodeError:
                     continue
+            try:
+                process.wait(timeout=2)
+            except subprocess.TimeoutExpired:
+                pass
+            stderr_thread.join(timeout=1)
+            if process.returncode not in (None, 0) and stderr_tail[0].strip():
+                GLib.idle_add(self.handle, {'type': 'error', 'text':
+                              'El motor terminó con un error nativo:\n' + stderr_tail[0].strip()})
             GLib.idle_add(self.backend_stopped, process)
         except OSError as exc:
             GLib.idle_add(self.handle, {'type': 'error', 'text': str(exc)})

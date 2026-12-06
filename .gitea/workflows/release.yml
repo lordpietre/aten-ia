@@ -59,7 +59,9 @@ jobs:
             fakeroot \
             curl \
             git \
+            groff \
             pkg-config \
+            python3 \
             ca-certificates
           # ATEN_PORTABLE needs the static C++/OpenMP runtimes from the
           # compiler that build.rs will actually use.
@@ -174,6 +176,10 @@ jobs:
           cargo clippy --locked --lib
           cargo test --locked -- --test-threads=1
           cargo run --locked -- --self-test
+
+      - name: Documentation and SDD gate (native only)
+        if: matrix.cross == false
+        run: ../scripts/ci/check-docs.sh
 
       - name: Build release binary
         env:

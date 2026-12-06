@@ -44,7 +44,8 @@ jobs:
             if sudo apt-get update -y; then break; else sleep 5; fi
           done
           sudo apt-get install -y --no-install-recommends \
-            cmake libssl-dev clang libclang-dev gcc
+            cmake libssl-dev clang libclang-dev gcc \
+            python3 python3-gi gir1.2-gtk-3.0
 
       - name: Install system dependencies (aarch64 cross)
         if: matrix.cross == true
@@ -167,6 +168,20 @@ jobs:
         run: |
           cargo run --locked -- --version
           cargo run --locked -- --self-test
+
+      - name: JULIA Python tests
+        if: matrix.cross == false
+        working-directory: JULIA
+        run: /usr/bin/python3 -m unittest discover -s tests -v
+
+      - name: JULIA backend tests and formatting
+        if: matrix.cross == false
+        working-directory: JULIA
+        run: |
+          export LLAMA_LOCAL_LIBS="$(pwd)/../memvid-agent-core/llama-libs"
+          export CARGO_TARGET_DIR="$(pwd)/../memvid-agent-core/target"
+          cargo test --locked -- --test-threads=1
+          cargo fmt --all -- --check
 
   docs:
     name: Docs

@@ -48,6 +48,12 @@ impl Agent {
             config.generation.top_p,
             config.generation.temp,
         )?;
+        let template = ChatTemplate::from_str(&config.model.chat_template);
+        if template == ChatTemplate::Auto {
+            // Report missing/unsupported GGUF templates before announcing that
+            // the engine is ready, not after the user's first message.
+            llm.format_model_chat(&[("user".into(), "test".into())])?;
+        }
         let writer_config = WriterConfig {
             data_dir: config.data_dir.clone(),
             ..Default::default()
@@ -55,7 +61,6 @@ impl Agent {
         let memory = MemvidWriter::init(writer_config)?;
         let knowledge_index = KnowledgeIndex::load(&config.data_dir)?;
 
-        let template = ChatTemplate::from_str(&config.model.chat_template);
         let mut prompt_builder = PromptBuilder::new(template);
         if config.developer_mode {
             let dev_prompt = config
@@ -130,6 +135,10 @@ impl Agent {
 
     pub fn n_ctx(&self) -> u32 {
         self.context_policy.n_ctx()
+    }
+
+    pub fn n_batch(&self) -> u32 {
+        self.llm.n_batch()
     }
 
     pub fn max_tokens(&self) -> u32 {
@@ -255,8 +264,9 @@ impl Agent {
     ) -> Result<generation::GenerationResult> {
         let builder =
             PromptBuilder::new(self.prompt_builder.template()).with_developer_prompt(system);
-        let prompt = builder.build(&[], user_input, &[]);
-        let prompt_tokens = self.llm.tokenize(&prompt, false)?.len() as u32;
+        let prompt = builder.build_for_model(&self.llm, &[], user_input, &[])?;
+        let add_special = builder.template() == ChatTemplate::Auto;
+        let prompt_tokens = self.llm.tokenize(&prompt, add_special)?.len() as u32;
         let n_ctx = self.llm.n_ctx();
         anyhow::ensure!(
             prompt_tokens.saturating_add(max_tokens) <= n_ctx,
@@ -266,15 +276,15 @@ impl Agent {
         );
         let (top_k, top_p, _) = self.llm.sampling();
         let started = std::time::Instant::now();
-        let response = self
-            .llm
-            .generate_with(&prompt, max_tokens, top_k, top_p, temp)?;
+        let (response, completion_tokens) = self.llm.generate_with_bos_and_count(
+            &prompt,
+            max_tokens,
+            top_k,
+            top_p,
+            temp,
+            add_special,
+        )?;
         let elapsed_ms = started.elapsed().as_millis() as u64;
-        let completion_tokens = self
-            .llm
-            .tokenize(&response, false)
-            .map(|tokens| tokens.len() as u32)
-            .unwrap_or(0);
         let tokens_estimated = crate::session::estimate_tokens(&response);
         let tokens_per_second = if elapsed_ms > 0 {
             completion_tokens as f64 / (elapsed_ms as f64 / 1000.0)
@@ -655,14 +665,16 @@ impl Agent {
             top_p,
             temp,
         )?;
+        let template = ChatTemplate::from_str(chat_template);
+        if template == ChatTemplate::Auto {
+            new_llm.format_model_chat(&[("user".into(), "test".into())])?;
+        }
         self.llm = new_llm;
         self.model_name = model_name.to_string();
         self.context_policy = ContextPolicy::new(n_ctx, self.context_policy.max_tokens());
         // Preserve the developer prompt across the model switch instead of
         // resetting it to the default (previously a silent regression).
-        self.prompt_builder = self
-            .prompt_builder
-            .with_template(ChatTemplate::from_str(chat_template));
+        self.prompt_builder = self.prompt_builder.with_template(template);
         Ok(())
     }
 

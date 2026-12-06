@@ -4,6 +4,7 @@ pub const DEFAULT_DEVELOPER_PROMPT: &str = "You are an expert software engineer.
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum ChatTemplate {
+    Auto,
     ChatML,
     Llama3,
     Mistral,
@@ -15,7 +16,11 @@ impl ChatTemplate {
     // (unknown → `Raw`) so a `Result`-returning trait impl would be misleading.
     #[allow(clippy::should_implement_trait)]
     pub fn from_str(s: &str) -> Self {
-        match s.to_lowercase().trim() {
+        let normalized = s.to_lowercase();
+        let name = normalized.trim();
+        // `manual:` opts out of JULIA's migration of old catalog defaults.
+        match name.strip_prefix("manual:").unwrap_or(name) {
+            "auto" => ChatTemplate::Auto,
             "chatml" => ChatTemplate::ChatML,
             "llama3" => ChatTemplate::Llama3,
             "mistral" => ChatTemplate::Mistral,
@@ -25,6 +30,7 @@ impl ChatTemplate {
 
     pub fn as_str(&self) -> &'static str {
         match self {
+            ChatTemplate::Auto => "auto",
             ChatTemplate::ChatML => "chatml",
             ChatTemplate::Llama3 => "llama3",
             ChatTemplate::Mistral => "mistral",
@@ -71,11 +77,50 @@ impl PromptBuilder {
 
     pub fn build(&self, messages: &[Message], user_input: &str, rag_context: &[String]) -> String {
         match self.template {
+            ChatTemplate::Auto => panic!("Use build_for_model for the GGUF chat template"),
             ChatTemplate::ChatML => self.build_chatml(messages, user_input, rag_context),
             ChatTemplate::Llama3 => self.build_llama3(messages, user_input, rag_context),
             ChatTemplate::Mistral => self.build_mistral(messages, user_input, rag_context),
             ChatTemplate::Raw => self.build_raw(messages, user_input, rag_context),
         }
+    }
+
+    /// Auto mode needs the loaded GGUF. Explicit legacy templates remain
+    /// available for models with missing or unsupported metadata.
+    pub fn build_for_model(
+        &self,
+        llm: &crate::llama::context::LlamaContext,
+        messages: &[Message],
+        user_input: &str,
+        rag_context: &[String],
+    ) -> anyhow::Result<String> {
+        if self.template != ChatTemplate::Auto {
+            return Ok(self.build(messages, user_input, rag_context));
+        }
+        let mut chat = Vec::new();
+        let system = self.system_content(rag_context);
+        if !system.is_empty() {
+            chat.push(("system".to_string(), system));
+        }
+        for msg in messages {
+            let role = match msg.role {
+                MessageRole::System => "system",
+                MessageRole::User => "user",
+                MessageRole::Assistant => "assistant",
+                MessageRole::Tool => "tool",
+            };
+            chat.push((role.to_string(), msg.content.clone()));
+        }
+        // API callers may already include their final user message in the
+        // history; JULIA's desktop protocol passes it separately.
+        if !user_input.is_empty()
+            && !messages
+                .last()
+                .is_some_and(|m| m.role == MessageRole::User && m.content == user_input)
+        {
+            chat.push(("user".to_string(), user_input.to_string()));
+        }
+        llm.format_model_chat(&chat)
     }
 
     fn system_content(&self, rag_context: &[String]) -> String {
@@ -322,6 +367,11 @@ mod tests {
 
     #[test]
     fn template_from_str() {
+        assert_eq!(ChatTemplate::from_str("auto"), ChatTemplate::Auto);
+        assert_eq!(
+            ChatTemplate::from_str("manual:chatml"),
+            ChatTemplate::ChatML
+        );
         assert_eq!(ChatTemplate::from_str("chatml"), ChatTemplate::ChatML);
         assert_eq!(ChatTemplate::from_str("CHATML"), ChatTemplate::ChatML);
         assert_eq!(ChatTemplate::from_str("llama3"), ChatTemplate::Llama3);

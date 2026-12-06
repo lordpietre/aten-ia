@@ -238,40 +238,40 @@ Escribe o pulsa los botones de temperatura, memoria, disco, CPU, red u hora. Tam
 
 ### Modelos
 
-En **⚙ Configuración → Modelo de lenguaje** se elige el GGUF que usa JULIA. El catálogo incluye 21 modelos Q4_K_M revisados, desde SmolLM2 360M hasta Phi-4 14B, con tamaño y contexto recomendado. Al guardar:
+En **⚙ Configuración → Modelo de lenguaje** se elige el GGUF que usa JULIA. El catálogo enumera 21 modelos Q4_K_M, desde SmolLM2 360M hasta Phi-4 14B, con tamaño y contexto recomendado. Una entrada en el catálogo no implica que se haya validado la inferencia en todos los equipos. Al guardar:
 
 - Si el modelo ya está descargado, el motor se reinicia con él.
 - Si no está descargado, el backend lo descarga al arrancar y muestra el progreso en la barra de estado.
 - Los modelos grandes pueden no caber en la RAM disponible o en la VRAM de la GPU; revisa el tamaño antes de elegirlos.
 - El modelo actual se conserva si seleccionas el mismo; los modelos personalizados fuera del catálogo aparecen como «Actual».
 
-La lista se genera desde `models_catalog.json`; cada URL se comprobó contra Hugging Face. El paquete instala el catálogo en `/usr/lib/julia/models_catalog.json`.
+La lista se genera desde `models_catalog.json`. El paquete la instala en `/usr/lib/julia/models_catalog.json`. `auto` usa la plantilla integrada en el GGUF mediante el reconocedor de llama.cpp; si falta o no es compatible, el motor informa del error. Las 21 referencias fijan una revisión y el SHA-256 publicado por Hugging Face; las configuraciones antiguas conservan el hash que ya tenían, si lo había. Las descargas de arranque y catálogo comparten una ruta que comprueba la firma GGUF y el hash disponible antes de publicar el archivo definitivo. Un hash incorrecto en un archivo existente produce un error y conserva el archivo para su revisión. Cada intento usa un temporal independiente; los fallos recuperables y la cancelación lo eliminan. Una terminación forzada puede dejar un `.aten-model-*.part` huérfano, que no se usa como modelo. La publicación requiere que el sistema de archivos admita enlaces duros; si no los admite, se informa del error.
 
 ### Modelos incluidos
 
 | Modelo | ID | Tamaño | Contexto | Plantilla |
 |---|---|---:|---:|---|
-| SmolLM2-360M-Instruct | `smollm2-360m` | ~258 MB | 4096 | `chatml` |
-| Qwen2.5-Coder-0.5B-Instruct | `qwen2.5-coder-0.5b` | ~379 MB | 8192 | `chatml` |
-| Qwen2.5-Coder-1.5B-Instruct | `qwen2.5-coder-1.5b` | ~940 MB | 8192 | `chatml` |
-| Qwen2.5-0.5B-Instruct | `qwen2.5-0.5b` | ~469 MB | 8192 | `chatml` |
-| Qwen2.5-1.5B-Instruct | `qwen2.5-1.5b` | ~940 MB | 8192 | `chatml` |
-| Qwen2.5-3B-Instruct | `qwen2.5-3b` | ~1840 MB | 8192 | `chatml` |
-| SmolLM3-3B-Instruct | `smollm3-3b` | ~1827 MB | 8192 | `chatml` |
-| Phi-4-mini-Instruct | `phi4-mini` | ~2376 MB | 8192 | `chatml` |
-| Qwen3-4B-Instruct | `qwen3-4b` | ~2382 MB | 8192 | `chatml` |
-| Qwen3.5-4B-Instruct | `qwen3.5-4b` | ~2614 MB | 8192 | `chatml` |
-| Gemma-3-4B-Instruct | `gemma3-4b` | ~2374 MB | 8192 | `chatml` |
-| Llama-3.2-1B-Instruct | `llama-3.2-1b` | ~770 MB | 8192 | `llama3` |
-| Llama-3.2-3B-Instruct | `llama-3.2-3b` | ~1926 MB | 8192 | `llama3` |
-| MiniCPM3-4B | `minicpm3-4b` | ~2355 MB | 8192 | `chatml` |
-| DeepSeek-Coder-6.7B-Instruct | `deepseek-coder-6.7b` | ~3894 MB | 8192 | `chatml` |
-| Qwen2.5-Coder-7B-Instruct | `qwen2.5-coder-7b` | ~4466 MB | 8192 | `chatml` |
-| Qwen3-8B-Instruct | `qwen3-8b` | ~4795 MB | 8192 | `chatml` |
-| Mistral-7B-Instruct-v0.3 | `mistral-7b` | ~4170 MB | 8192 | `mistral` |
-| CodeLlama-7B-Instruct | `codellama-7b` | ~3892 MB | 8192 | `llama3` |
-| Phi-4-14B | `phi4-14b` | ~8634 MB | 8192 | `chatml` |
-| Gemma-2-9B-It | `gemma2-9b` | ~5494 MB | 8192 | `chatml` |
+| SmolLM2-360M-Instruct | `smollm2-360m` | ~258 MB | 4096 | `auto` |
+| Qwen2.5-Coder-0.5B-Instruct | `qwen2.5-coder-0.5b` | ~379 MB | 8192 | `auto` |
+| Qwen2.5-Coder-1.5B-Instruct | `qwen2.5-coder-1.5b` | ~940 MB | 8192 | `auto` |
+| Qwen2.5-0.5B-Instruct | `qwen2.5-0.5b` | ~469 MB | 8192 | `auto` |
+| Qwen2.5-1.5B-Instruct | `qwen2.5-1.5b` | ~940 MB | 8192 | `auto` |
+| Qwen2.5-3B-Instruct | `qwen2.5-3b` | ~1840 MB | 8192 | `auto` |
+| SmolLM3-3B-Instruct | `smollm3-3b` | ~1827 MB | 8192 | `auto` |
+| Phi-4-mini-Instruct | `phi4-mini` | ~2376 MB | 8192 | `auto` |
+| Qwen3-4B-Instruct | `qwen3-4b` | ~2382 MB | 8192 | `auto` |
+| Qwen3.5-4B-Instruct | `qwen3.5-4b` | ~2614 MB | 8192 | `auto` |
+| Gemma-3-4B-Instruct | `gemma3-4b` | ~2374 MB | 8192 | `auto` |
+| Llama-3.2-1B-Instruct | `llama-3.2-1b` | ~770 MB | 8192 | `auto` |
+| Llama-3.2-3B-Instruct | `llama-3.2-3b` | ~1926 MB | 8192 | `auto` |
+| MiniCPM3-4B | `minicpm3-4b` | ~2355 MB | 8192 | `auto` |
+| DeepSeek-Coder-6.7B-Instruct | `deepseek-coder-6.7b` | ~3894 MB | 8192 | `auto` |
+| Qwen2.5-Coder-7B-Instruct | `qwen2.5-coder-7b` | ~4466 MB | 8192 | `auto` |
+| Qwen3-8B-Instruct | `qwen3-8b` | ~4795 MB | 8192 | `auto` |
+| Mistral-7B-Instruct-v0.3 | `mistral-7b` | ~4170 MB | 8192 | `auto` |
+| CodeLlama-7B-Instruct | `codellama-7b` | ~3892 MB | 8192 | `auto` |
+| Phi-4-14B | `phi4-14b` | ~8634 MB | 8192 | `auto` |
+| Gemma-2-9B-It | `gemma2-9b` | ~5494 MB | 8192 | `auto` |
 
 ### Mapas
 
@@ -436,7 +436,7 @@ El backend se elige al arrancar:
 
 - **CPU AVX2:** requiere `sse4_2`, `avx`, `avx2`, `fma`, `f16c` y `bmi2`. Es el más rápido en CPU.
 - **CPU genérico:** funciona en procesadores sin AVX2; puede ser mucho más lento.
-- **GPU NVIDIA CUDA:** usa `julia-backend-cuda` con todas las capas en GPU.
+- **GPU NVIDIA CUDA:** usa `julia-backend-cuda` y solicita por defecto todas las capas; se pueden limitar con `JULIA_N_GPU_LAYERS`.
 
 En **⚙ Configuración** se detecta NVIDIA con `nvidia-smi` y se permite elegir CPU o GPU. El modo se guarda en `~/.local/share/julia/backend` y el motor se reinicia al cambiarlo.
 
@@ -446,7 +446,7 @@ El backend CUDA se compila por defecto para `sm_50` (Quadro K2200/Maxwell). Para
 JULIA_CUDA_ARCH=75 ./JULIA/compilar-gpu.sh
 ```
 
-La GPU necesita VRAM suficiente para el modelo y el contexto. Si no hay GPU, driver o backend CUDA, JULIA usa CPU.
+La GPU necesita VRAM suficiente para el modelo, la caché y el contexto. Si no hay GPU, driver o backend CUDA, JULIA puede elegir CPU al iniciar; si CUDA falla durante la carga, muestra el error y no cambia silenciosamente la medición a CPU.
 
 ---
 
@@ -474,9 +474,12 @@ La GPU necesita VRAM suficiente para el modelo y el contexto. Si no hay GPU, dri
 - `JULIA_HOME` cambia la carpeta de datos.
 - `JULIA_BACKEND` fuerza un binario de backend concreto.
 - `JULIA_CPU_BACKEND`, `JULIA_CUDA_BACKEND`, `JULIA_VOSK_LIB` y `JULIA_VOSK_MODEL` permiten rutas alternativas.
-- `JULIA_N_GPU_LAYERS` ajusta las capas enviadas a GPU; el lanzador usa `999` para CUDA.
+- `JULIA_N_GPU_LAYERS` ajusta las capas solicitadas en GPU; si no se define se usa `999` en CUDA. En modo CPU se fuerza a `0`.
 - `ATEN_THREADS` limita los hilos de inferencia.
+- `ATEN_N_BATCH` puede reducir el lote de procesamiento del prompt: por ejemplo, `128` reduce algunos búferes de memoria. El valor efectivo se limita al contexto y a 2048.
 - El modelo y la configuración se pueden editar en `config.json`; JULIA no borra datos al desinstalar.
+
+TurboQuant no limita el contexto a 1024. Por defecto K y V son `f16`; para probarlo hay que ajustar `model.kv_type_k` y `model.kv_type_v`, por ejemplo `f16` y `turbo3`. En la Quadro K2200 de prueba, Gemma 3 respondió a un prompt de 1800 tokens con `model.n_ctx=8192`, V=`turbo3`, lote 128 y 10 capas GPU solicitadas. Solicitar 999 capas también funcionó en una prueba, pero en otra agotó la VRAM al variar el espacio libre. No se ha comprobado el contexto lleno ni todas las combinaciones de GPU y modelo. Cierra JULIA antes de editar su configuración y reiníciala después; por ejemplo: `ATEN_N_BATCH=128 JULIA_N_GPU_LAYERS=10 julia-voz` con GPU seleccionada.
 
 ---
 
@@ -486,7 +489,7 @@ La GPU necesita VRAM suficiente para el modelo y el contexto. Si no hay GPU, dri
 julia/
 ├── README.md                     este documento
 ├── LICENSE                       Apache-2.0
-├── .github/workflows/build.yml   CI: pruebas, .deb, artefactos y release
+├── ../.github/workflows/ci.yml   CI del repositorio: motor y pruebas JULIA
 ├── rust-toolchain.toml           Rust 1.100.0
 ├── JULIA/
 │   ├── Cargo.toml                crate julia-backend
@@ -714,7 +717,9 @@ Compila el backend debug si hace falta y ejecuta la interfaz con el backend loca
 3. Instala el lanzador `/usr/bin/julia-voz`, el `.desktop`, el perfil AppArmor y la documentación.
 4. Calcula dependencias con `dpkg-shlibdeps`.
 5. Genera el control, los `md5sums` y el `.deb`.
-6. Escribe el SHA-256 junto al paquete.
+6. Comprueba que el paquete incluye el SDD, el plan de pruebas, el manifiesto,
+   el informe de integración, `julia-benchmark` y `julia.py`.
+7. Escribe el SHA-256 junto al paquete.
 
 El paquete es `julia-voz_<versión>_amd64.deb`. Las dependencias CUDA (`libcuda1`, `libcublas12`, `libcudart12`) son **recommends**, no dependencias obligatorias: el paquete se puede instalar en equipos sin NVIDIA y usar CPU.
 
@@ -722,26 +727,21 @@ El paquete es `julia-voz_<versión>_amd64.deb`. Las dependencias CUDA (`libcuda1
 
 ## Integración continua
 
-El workflow `.github/workflows/build.yml` se ejecuta en `ubuntu-24.04`:
+En este repositorio, [GitHub CI](../.github/workflows/ci.yml) y
+[Gitea CI](../.gitea/workflows/ci.yml) compilan y prueban el motor. La tarea nativa
+incluye ahora las pruebas Python de JULIA y las pruebas y formato de su backend
+Rust, reutilizando las bibliotecas llama.cpp ya compiladas. Las dependencias GTK
+se instalan para poder importar la interfaz; las pruebas de flujo usan mocks y
+no equivalen a una sesión gráfica real.
 
-- En cada `push` a `main` y en `pull_request`: instala dependencias, compila los backends CPU, ejecuta pruebas y genera el `.deb`.
-- En tags `v*`: además publica el `.deb` y su `.sha256` como release de GitHub.
-- En `workflow_dispatch`: permite solicitar el backend CUDA con la opción `cuda`.
-- En tags intenta compilar CUDA de forma opcional; si falla, el paquete CPU sigue siendo válido.
-
-Artefactos:
-
-- `JULIA/dist/julia-voz_<versión>_amd64.deb`
-- `JULIA/dist/julia-voz_<versión>_amd64.deb.sha256`
-
-Para publicar una versión:
-
-```bash
-git tag v0.1.0
-git push origin v0.1.0
-```
-
-El runner no tiene GPU, pero puede compilar CUDA si el toolkit está disponible; la ejecución real de CUDA se prueba en el equipo con NVIDIA.
+Las pruebas con GGUF necesitan `JULIA_TEST_BACKEND` y `JULIA_TEST_MODEL` y no se
+activan en esa tarea. El job de documentación valida además la integridad de las
+evidencias, la matriz de modelos, la trazabilidad RF-01…RF-11 y los enlaces del
+SDD. La matriz real de 21 modelos, CUDA y la instalación limpia
+del `.deb` siguen pendientes de automatización. Los workflows de release de este
+checkout corresponden a `aten-ia`: no publican automáticamente un paquete de
+JULIA. El paquete de escritorio se genera con `crear-deb.sh` tras compilar los
+backends. La modificación de CI debe confirmarse con una ejecución remota.
 
 ---
 
@@ -774,6 +774,20 @@ Cobertura principal:
 
 Las pruebas que requieren GNOME, micrófono o modelo real se omiten automáticamente cuando no están disponibles.
 
+### Benchmark reproducible
+
+Tras compilar el backend, desde `JULIA/`:
+
+```bash
+python3 benchmark_models.py --backend target/debug/julia-backend \
+  --model "$HOME/.local/share/julia/models/gemma3-4b.gguf" \
+  --model "$HOME/.local/share/julia/models/llama-3.2-3b.gguf" \
+  --context 1024 --max-tokens 64 --threads 4 --gpu-layers 0 \
+  --warmup 1 --runs 3 --output benchmark-cpu.json
+```
+
+El `.deb` reconstruido instala el mismo programa como `julia-benchmark`; usa como `--backend` la ruta completa de `/usr/lib/julia/julia-backend-avx2` o del backend CUDA. Para CUDA, selecciona su binario e indica `--gpu-layers 10` o las capas que quepan. Para probar TurboQuant, añade por ejemplo `--kv-k f16 --kv-v turbo3 --batch 128`. La prueba usa un directorio temporal, no descarga modelos y mide la ruta de completado sin RAG ni herramientas. El JSON conserva hashes, configuración, hardware, respuestas y fallos; el archivo de salida no se sobrescribe. La tasa divide los tokens generados por el tiempo de procesar el prompt y generar la respuesta, no mide solo la decodificación. La capacidad CUDA y las capas solicitadas no demuestran por sí solas cuántas capas se colocaron realmente en la GPU. Las comparaciones y el estado de cada modelo están en el [SDD y plan de pruebas](docs/SDD-COMPATIBILIDAD-Y-BENCHMARK.md).
+
 ---
 
 ## Solución de problemas
@@ -790,7 +804,7 @@ Las pruebas que requieren GNOME, micrófono o modelo real se omiten automáticam
 
 - Los modelos de 7B, 9B y 14B necesitan más RAM/VRAM que los pequeños.
 - En GPU, revisa la VRAM libre con `nvidia-smi`; si no cabe, cambia a CPU o elige un modelo menor.
-- El tamaño aproximado se muestra en el selector.
+- El tamaño aproximado se muestra en el selector, pero la caché de contexto necesita memoria adicional. Para reducirla, cierra JULIA y ajusta `model.n_ctx` en `~/.local/share/julia/config.json` (por ejemplo, `1024`, siempre mayor que `generation.max_tokens`). Para probar diez capas CUDA, arranca `JULIA_N_GPU_LAYERS=10 julia-voz` desde una terminal y selecciona GPU. Reinicia el motor después de cambiar la configuración.
 
 ### No aparece el icono
 
@@ -869,3 +883,13 @@ JULIA se distribuye bajo **Apache-2.0**. Consulta `LICENSE` y los avisos de terc
 - El motor interno (`memvid-agent-core`, derivado de aten-ia) conserva su licencia Apache-2.0; llama.cpp TurboQuant y memvid-core mantienen sus licencias.
 - Vosk y el modelo `vosk-model-small-es-0.42` son Apache-2.0.
 - El modelo de lenguaje se descarga por separado y conserva su propia licencia.
+
+### Ajustes de inferencia desde Configuración
+
+Abre **Inferencia: contexto, lote y capas GPU** para guardar el contexto en tokens,
+el lote de entrada y las capas solicitadas. Guardar cambios reinicia el motor.
+Un lote menor puede reducir memoria de cálculo sin reducir el contexto. En CPU
+se usan cero capas GPU; en CUDA se respeta el valor guardado. Las variables
+`MODEL_CTX`, `ATEN_N_BATCH` y `JULIA_N_GPU_LAYERS` del entorno tienen prioridad.
+Estos ajustes no garantizan que el modelo quepa en RAM/VRAM. TurboQuant se sigue
+configurando mediante `model.kv_type_k` y `model.kv_type_v` en `config.json`.

@@ -377,6 +377,27 @@ fn legacy_history(data_dir: &std::path::Path) -> Result<Vec<Value>> {
     Ok(result)
 }
 
+/// Old versions stored generic template names for catalog models. Use the
+/// embedded GGUF template at runtime without rewriting the user's config.
+/// A `manual:` prefix keeps an explicit user override intact.
+fn migrate_catalog_template(config: &mut Config) {
+    let catalog = memvid_agent_core::models_catalog::ModelsCatalog::load();
+    if let Some(entry) = catalog
+        .list()
+        .iter()
+        .find(|entry| entry.name == config.model.name)
+    {
+        let previous = match entry.id.as_str() {
+            "llama-3.2-1b" | "llama-3.2-3b" | "codellama-7b" => "llama3",
+            "mistral-7b" => "mistral",
+            _ => "chatml",
+        };
+        if config.model.chat_template == previous {
+            config.model.chat_template = "auto".into();
+        }
+    }
+}
+
 fn run() -> Result<()> {
     shutdown::install_handlers();
     let base = std::env::var_os("JULIA_HOME")
@@ -413,6 +434,7 @@ fn run() -> Result<()> {
     {
         config.model.n_gpu_layers = layers;
     }
+    migrate_catalog_template(&mut config);
     config.validate()?;
     let _lock = FileLock::acquire(&config.data_dir)?;
     event(
@@ -435,7 +457,11 @@ fn run() -> Result<()> {
     }
     event(
         json!({"type":"ready", "text":format!("Lista · {}", config.model.name),
-                 "n_ctx":config.model.n_ctx}),
+                 "n_ctx":config.model.n_ctx,
+                 "gpu_layers_requested":config.model.n_gpu_layers,
+                 "gpu_offload_supported":memvid_agent_core::llama::context::LlamaContext::supports_gpu_offload(),
+                 "n_batch":agent.n_batch(),
+                 "chat_template":config.model.chat_template}),
     );
     for line in io::stdin().lock().lines() {
         let line = line?;
@@ -660,7 +686,26 @@ fn main() {
 
 #[cfg(test)]
 mod tests {
-    use super::{explicit_language, languages, only_learn_request, project_files};
+    use super::{
+        explicit_language, languages, migrate_catalog_template, only_learn_request, project_files,
+    };
+    use memvid_agent_core::config::Config;
+
+    #[test]
+    fn migrates_old_catalog_defaults_but_respects_manual_and_custom_models() {
+        let mut config = Config::default();
+        config.model.name = "Gemma-3-4B-Instruct".into();
+        config.model.chat_template = "chatml".into();
+        migrate_catalog_template(&mut config);
+        assert_eq!(config.model.chat_template, "auto");
+        config.model.chat_template = "manual:chatml".into();
+        migrate_catalog_template(&mut config);
+        assert_eq!(config.model.chat_template, "manual:chatml");
+        config.model.name = "Modelo personalizado".into();
+        config.model.chat_template = "chatml".into();
+        migrate_catalog_template(&mut config);
+        assert_eq!(config.model.chat_template, "chatml");
+    }
     #[test]
     fn detects_text_and_files_without_matching_common_c() {
         assert_eq!(

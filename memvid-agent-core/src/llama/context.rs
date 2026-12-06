@@ -1,5 +1,7 @@
 use anyhow::{Context, Result};
-use std::ffi::CString;
+use std::ffi::{CStr, CString};
+use std::io::Write;
+use std::sync::Mutex;
 use std::sync::atomic::{AtomicI32, Ordering};
 
 use super::ffi::*;
@@ -16,8 +18,65 @@ use super::ffi::{
 };
 
 static BACKEND_REFCOUNT: AtomicI32 = AtomicI32::new(0);
+static LLAMA_ERRORS: Mutex<String> = Mutex::new(String::new());
+
+fn resolve_batch_size(n_ctx: u32, override_value: Option<&str>) -> u32 {
+    let requested = override_value
+        .and_then(|value| value.parse::<u32>().ok())
+        .filter(|value| *value > 0)
+        .unwrap_or(2048);
+    requested.min(2048).min(n_ctx)
+}
+
+/// Owns one backend reference, including on an unsuccessful initialization.
+struct BackendGuard;
+
+struct Sampler(*mut llama_sampler);
+
+impl Sampler {
+    fn new(top_k: i32, top_p: f32, temp: f32) -> Self {
+        unsafe {
+            let sampler = llama_sampler_chain_init(llama_sampler_chain_default_params());
+            if temp <= 0.0 {
+                llama_sampler_chain_add(sampler, llama_sampler_init_greedy());
+            } else {
+                if top_k > 0 {
+                    llama_sampler_chain_add(sampler, llama_sampler_init_top_k(top_k));
+                }
+                llama_sampler_chain_add(sampler, llama_sampler_init_top_p(top_p, 1));
+                llama_sampler_chain_add(sampler, llama_sampler_init_temp(temp));
+                llama_sampler_chain_add(sampler, llama_sampler_init_dist(0));
+            }
+            Self(sampler)
+        }
+    }
+}
+
+impl Drop for Sampler {
+    fn drop(&mut self) {
+        unsafe { llama_sampler_free(self.0) }
+    }
+}
+
+impl BackendGuard {
+    fn new() -> Self {
+        if BACKEND_REFCOUNT.fetch_add(1, Ordering::SeqCst) == 0 {
+            unsafe { llama_backend_init() };
+        }
+        Self
+    }
+}
+
+impl Drop for BackendGuard {
+    fn drop(&mut self) {
+        if BACKEND_REFCOUNT.fetch_sub(1, Ordering::SeqCst) == 1 {
+            unsafe { llama_backend_free() };
+        }
+    }
+}
 
 pub struct LlamaContext {
+    _backend: Option<BackendGuard>,
     model: *mut llama_model,
     ctx: *mut llama_context,
     vocab: *const llama_vocab,
@@ -112,18 +171,49 @@ fn kv_fidelity_rank(t: ggml_type) -> u8 {
 }
 
 impl LlamaContext {
+    /// Capability of the linked llama.cpp backend, not a measurement of how
+    /// many layers were actually offloaded for a particular model.
+    pub fn supports_gpu_offload() -> bool {
+        unsafe { llama_supports_gpu_offload() }
+    }
+
     #[allow(clippy::too_many_arguments)]
-    unsafe extern "C" fn noop_log(
-        _level: ggml_log_level,
-        _text: *const std::os::raw::c_char,
+    unsafe extern "C" fn capture_error_log(
+        level: ggml_log_level,
+        text: *const std::os::raw::c_char,
         _user_data: *mut std::os::raw::c_void,
     ) {
+        if level == ggml_log_level_GGML_LOG_LEVEL_ERROR
+            && !text.is_null()
+            && let Ok(mut errors) = LLAMA_ERRORS.lock()
+            && errors.len() < 4096
+        {
+            // llama.cpp owns this NUL-terminated string for the callback.
+            let message = unsafe { CStr::from_ptr(text) }.to_string_lossy();
+            errors.push_str(&message);
+            // Some CUDA failures abort the process before an error can be
+            // returned to Rust. Preserve their diagnostics on stderr as well.
+            let _ = std::io::stderr().write_all(message.as_bytes());
+        }
     }
 
     fn suppress_logs() {
         unsafe {
-            llama_log_set(Some(Self::noop_log), std::ptr::null_mut());
+            llama_log_set(Some(Self::capture_error_log), std::ptr::null_mut());
         }
+    }
+
+    fn clear_errors() {
+        if let Ok(mut errors) = LLAMA_ERRORS.lock() {
+            errors.clear();
+        }
+    }
+
+    fn error_detail() -> String {
+        LLAMA_ERRORS
+            .lock()
+            .map(|errors| errors.trim().to_owned())
+            .unwrap_or_default()
     }
 
     pub fn init(
@@ -137,21 +227,21 @@ impl LlamaContext {
         temp: f32,
     ) -> Result<Self> {
         Self::suppress_logs();
+        let model_path_c = CString::new(model_path).context("Invalid model path")?;
+        let backend = BackendGuard::new();
+        Self::clear_errors();
 
         unsafe {
-            let prev = BACKEND_REFCOUNT.fetch_add(1, Ordering::SeqCst);
-            if prev == 0 {
-                llama_backend_init();
-            }
-
-            let model_path_c = CString::new(model_path).context("Invalid model path")?;
-
             let mut model_params = llama_model_default_params();
             model_params.n_gpu_layers = n_gpu_layers as i32;
 
             let model = llama_model_load_from_file(model_path_c.as_ptr(), model_params);
             if model.is_null() {
-                anyhow::bail!("Failed to load model from {}", model_path);
+                anyhow::bail!(
+                    "No se pudo cargar el modelo {}. {}",
+                    model_path,
+                    Self::error_detail()
+                );
             }
 
             let vocab = llama_model_get_vocab(model);
@@ -171,11 +261,11 @@ impl LlamaContext {
                 );
             }
 
-            let n_batch = 2048.min(n_ctx);
+            let n_batch = resolve_batch_size(n_ctx, std::env::var("ATEN_N_BATCH").ok().as_deref());
             let mut ctx_params = llama_context_default_params();
             ctx_params.n_ctx = n_ctx;
             ctx_params.n_batch = n_batch;
-            ctx_params.n_ubatch = n_ctx;
+            ctx_params.n_ubatch = n_batch;
 
             // llama.cpp defaults to 4 threads; use all available cores unless
             // the user pins a value with ATEN_THREADS.
@@ -217,13 +307,20 @@ impl LlamaContext {
                 );
             }
 
+            Self::clear_errors();
             let ctx = llama_init_from_model(model, ctx_params);
             if ctx.is_null() {
                 llama_model_free(model);
-                anyhow::bail!("Failed to create context");
+                anyhow::bail!(
+                    "No se pudo crear el contexto (n_ctx={}, capas GPU={}). {} Si falta memoria, reduce el contexto o las capas GPU, o selecciona CPU.",
+                    n_ctx,
+                    n_gpu_layers,
+                    Self::error_detail()
+                );
             }
 
             Ok(Self {
+                _backend: Some(backend),
                 model,
                 ctx,
                 vocab,
@@ -234,6 +331,70 @@ impl LlamaContext {
                 top_p,
                 temp,
             })
+        }
+    }
+
+    /// Render the GGUF's embedded chat template using the bundled llama.cpp.
+    /// llama.cpp supports a finite set of templates; unknown templates fail
+    /// explicitly instead of silently sending the wrong special tokens.
+    pub fn format_model_chat(&self, messages: &[(String, String)]) -> Result<String> {
+        anyhow::ensure!(!self.model.is_null(), "No hay un modelo cargado");
+        let template = unsafe { llama_model_chat_template(self.model, std::ptr::null()) };
+        anyhow::ensure!(
+            !template.is_null(),
+            "El GGUF no contiene una plantilla de chat. Configura una plantilla explícita compatible."
+        );
+        Self::apply_chat_template(unsafe { CStr::from_ptr(template) }, messages)
+    }
+
+    fn apply_chat_template(template: &CStr, messages: &[(String, String)]) -> Result<String> {
+        let roles: Vec<CString> = messages
+            .iter()
+            .map(|(r, _)| CString::new(r.as_str()))
+            .collect::<std::result::Result<_, _>>()?;
+        let contents: Vec<CString> = messages
+            .iter()
+            .map(|(_, c)| CString::new(c.as_str()))
+            .collect::<std::result::Result<_, _>>()?;
+        let chat: Vec<llama_chat_message> = roles
+            .iter()
+            .zip(&contents)
+            .map(|(r, c)| llama_chat_message {
+                role: r.as_ptr(),
+                content: c.as_ptr(),
+            })
+            .collect();
+        unsafe {
+            let needed = llama_chat_apply_template(
+                template.as_ptr(),
+                chat.as_ptr(),
+                chat.len(),
+                true,
+                std::ptr::null_mut(),
+                0,
+            );
+            anyhow::ensure!(
+                needed >= 0,
+                "La plantilla de chat del GGUF no es compatible con esta versión de llama.cpp; actualiza el motor o configura una plantilla explícita."
+            );
+            let capacity = needed
+                .checked_add(1)
+                .context("Plantilla demasiado grande")?;
+            let mut buffer = vec![0u8; capacity as usize];
+            let written = llama_chat_apply_template(
+                template.as_ptr(),
+                chat.as_ptr(),
+                chat.len(),
+                true,
+                buffer.as_mut_ptr().cast(),
+                capacity,
+            );
+            anyhow::ensure!(
+                written >= 0 && written <= needed,
+                "No se pudo aplicar la plantilla de chat del modelo"
+            );
+            buffer.truncate(written as usize);
+            String::from_utf8(buffer).context("La plantilla de chat produjo texto UTF-8 inválido")
         }
     }
 
@@ -341,30 +502,8 @@ impl LlamaContext {
     }
 
     pub fn sample(&self, top_k: i32, top_p: f32, temp: f32) -> Result<i32> {
-        unsafe {
-            let sparams = llama_sampler_chain_default_params();
-            let smpl = llama_sampler_chain_init(sparams);
-
-            if temp > 0.0 {
-                let temp_sampler = llama_sampler_init_temp(temp);
-                llama_sampler_chain_add(smpl, temp_sampler);
-            }
-
-            let top_p_sampler = llama_sampler_init_top_p(top_p, 1);
-            llama_sampler_chain_add(smpl, top_p_sampler);
-
-            if top_k > 0 {
-                let top_k_sampler = llama_sampler_init_top_k(top_k);
-                llama_sampler_chain_add(smpl, top_k_sampler);
-            }
-
-            let dist_sampler = llama_sampler_init_dist(0);
-            llama_sampler_chain_add(smpl, dist_sampler);
-
-            let token = llama_sampler_sample(smpl, self.ctx, -1);
-            llama_sampler_free(smpl);
-            Ok(token)
-        }
+        let sampler = Sampler::new(top_k, top_p, temp);
+        unsafe { Ok(llama_sampler_sample(sampler.0, self.ctx, -1)) }
     }
 
     pub fn is_eog(&self, token: i32) -> bool {
@@ -384,22 +523,54 @@ impl LlamaContext {
         top_p: f32,
         temp: f32,
     ) -> Result<String> {
+        self.generate_with_bos(prompt, max_tokens, top_k, top_p, temp, false)
+    }
+
+    /// Auto templates normally omit BOS; let the vocabulary decide whether
+    /// the beginning-of-sequence token is required.
+    pub fn generate_with_bos(
+        &mut self,
+        prompt: &str,
+        max_tokens: u32,
+        top_k: i32,
+        top_p: f32,
+        temp: f32,
+        add_special: bool,
+    ) -> Result<String> {
+        Ok(self
+            .generate_with_bos_and_count(prompt, max_tokens, top_k, top_p, temp, add_special)?
+            .0)
+    }
+
+    /// Return the actual generated token count, excluding the end-of-generation token.
+    pub fn generate_with_bos_and_count(
+        &mut self,
+        prompt: &str,
+        max_tokens: u32,
+        top_k: i32,
+        top_p: f32,
+        temp: f32,
+        add_special: bool,
+    ) -> Result<(String, u32)> {
         self.clear_memory();
         let mut tokens = self
-            .tokenize(prompt, false)
+            .tokenize(prompt, add_special)
             .context("Failed to tokenize prompt")?;
         self.decode(&mut tokens)
             .context("Failed to decode prompt")?;
 
         let mut output = String::new();
+        let mut completion_tokens = 0;
+        // The sampler (including its PRNG state) must live for the complete
+        // response, rather than being reset to the same seed at every token.
+        let sampler = Sampler::new(top_k, top_p, temp);
 
         for i in 0..max_tokens {
-            let token = self
-                .sample(top_k, top_p, temp)
-                .context(format!("Failed to sample token at position {}", i))?;
+            let token = unsafe { llama_sampler_sample(sampler.0, self.ctx, -1) };
             if self.is_eog(token) {
                 break;
             }
+            completion_tokens += 1;
             let piece = self
                 .detokenize(token)
                 .context(format!("Failed to detokenize token at position {}", i))?;
@@ -410,11 +581,15 @@ impl LlamaContext {
                 .context(format!("Failed to decode token at position {}", i))?;
         }
 
-        Ok(output)
+        Ok((output, completion_tokens))
     }
 
     pub fn n_ctx(&self) -> u32 {
         self.n_ctx
+    }
+
+    pub fn n_batch(&self) -> u32 {
+        self.n_batch
     }
 
     pub fn is_valid(&self) -> bool {
@@ -441,6 +616,7 @@ impl LlamaContext {
     /// call tokenize/generate. Drop is safe (checks null before free).
     pub fn null() -> Self {
         Self {
+            _backend: None,
             model: std::ptr::null_mut(),
             ctx: std::ptr::null_mut(),
             vocab: std::ptr::null_mut(),
@@ -463,10 +639,6 @@ impl Drop for LlamaContext {
             if !self.model.is_null() {
                 llama_model_free(self.model);
             }
-            let prev = BACKEND_REFCOUNT.fetch_sub(1, Ordering::SeqCst);
-            if prev == 1 {
-                llama_backend_free();
-            }
         }
     }
 }
@@ -474,6 +646,45 @@ impl Drop for LlamaContext {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn gemma_template_merges_system_and_formats_turns() {
+        let messages = vec![
+            ("system".into(), "Instrucciones".into()),
+            ("user".into(), "Hola".into()),
+            ("assistant".into(), "Buenas".into()),
+            ("user".into(), "Otra vez".into()),
+        ];
+        let prompt = LlamaContext::apply_chat_template(c"gemma", &messages).unwrap();
+        assert_eq!(
+            prompt,
+            "<start_of_turn>user\nInstrucciones\n\nHola<end_of_turn>\n<start_of_turn>model\nBuenas<end_of_turn>\n<start_of_turn>user\nOtra vez<end_of_turn>\n<start_of_turn>model\n"
+        );
+        assert!(!prompt.contains("<|im_start|>"));
+    }
+
+    #[test]
+    fn unknown_template_fails_instead_of_guessing() {
+        let messages = vec![("user".into(), "Hola".into())];
+        let error = LlamaContext::apply_chat_template(c"unknown-template", &messages).unwrap_err();
+        assert!(error.to_string().contains("no es compatible"));
+    }
+
+    #[test]
+    fn null_test_context_does_not_change_backend_refcount() {
+        let before = BACKEND_REFCOUNT.load(Ordering::SeqCst);
+        drop(LlamaContext::null());
+        assert_eq!(BACKEND_REFCOUNT.load(Ordering::SeqCst), before);
+    }
+
+    #[test]
+    fn batch_override_only_reduces_the_default_and_respects_context() {
+        assert_eq!(resolve_batch_size(8192, None), 2048);
+        assert_eq!(resolve_batch_size(8192, Some("128")), 128);
+        assert_eq!(resolve_batch_size(1024, Some("4096")), 1024);
+        assert_eq!(resolve_batch_size(8192, Some("0")), 2048);
+        assert_eq!(resolve_batch_size(8192, Some("invalid")), 2048);
+    }
 
     #[test]
     fn kv_cache_type_known_names() {

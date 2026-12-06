@@ -7,6 +7,7 @@
 | Propietario | Dinámicas Electrónicas `<dinamicas.electronicas@gmail.com>` |
 | Estado | Aprobado para ejecución |
 | Fecha | 2026-11-25 |
+| Actualización | 2026-12-06: JULIA, su SDD y su verificación se integran en esta suite |
 | Relacionado | `README.md`, `PLAN.md`, `SECURITY.md`, `AGENTS.md` |
 
 ---
@@ -187,7 +188,8 @@ Gitea replica `ci.yml`, `verify.yml` y `release.yml` en `.gitea/workflows/`.
 
 1. `ci.yml` verde en el commit/tag.
 2. `verify.yml` verde sobre el tag.
-3. `release.yml` ejecuta en nativo: `fmt`, `clippy`, `test`, `--self-test`.
+3. `release.yml` ejecuta en nativo: `fmt`, `clippy`, `test`, `--self-test` y
+   `check-docs.sh` (documentación, catálogo y SDD incluidos).
 4. Se generan y publican checksums SHA-256.
 5. Checklist manual: probar `/help`, `/token`, `/ingest`, `/search` con un GGUF.
 6. Sin secretos en el diff ni en `config.example.json`.
@@ -207,6 +209,24 @@ Tests solo en nativo por velocidad y porque no requieren modelo.
 - `aten-ia-<target>.tar.gz` + `.sha256`.
 - `aten-ia_<versión>_<arch>.deb` + `.sha256`.
 - (Futuro) SBOM CycloneDX y firma `cosign`.
+
+### 6.6 JULIA de escritorio
+
+JULIA (`JULIA/`) usa el mismo motor como backend JSON. La tarea nativa de CI
+instala `python3-gi` y `gir1.2-gtk-3.0`, ejecuta su suite Python y compila,
+prueba y formatea el crate `julia-backend` reutilizando las bibliotecas de
+llama.cpp. `check-docs.sh` valida además el SDD de JULIA: esquema del catálogo
+con revisión fija y SHA-256, hashes de los logs de evidencia, matriz de 21
+modelos, RF-01…RF-11, workflows y sintaxis de empaquetado. El validador ejecuta
+un auto-test con fallos inyectados; no descarga pesos ni ejecuta inferencia.
+
+El detalle funcional, los límites de compatibilidad y las evidencias de
+inferencia están en
+[JULIA/docs/SDD-COMPATIBILIDAD-Y-BENCHMARK.md](JULIA/docs/SDD-COMPATIBILIDAD-Y-BENCHMARK.md)
+y en
+[JULIA/docs/PLAN-PRUEBAS-Y-TRAZABILIDAD.md](JULIA/docs/PLAN-PRUEBAS-Y-TRAZABILIDAD.md).
+Esa evidencia es histórica: no certifica los 21 modelos ni una sesión GTK real;
+una fila pendiente de la matriz no pasa a aprobada por ejecutar el validador.
 
 ---
 
@@ -319,12 +339,14 @@ Tests solo en nativo por velocidad y porque no requieren modelo.
 3. `tests/network_ingest.rs` cubre fetch, feed, lote y límite de tamaño.
 4. `tests/api_server.rs` cubre health, models, token, auth, 404 y JSON inválido.
 5. `scripts/ci/verify.sh` ejecuta todo lo anterior y devuelve 0.
-6. `scripts/ci/check-docs.sh` valida enlaces, secretos y página de manual.
-7. `ci.yml` ejecuta CLI smoke y job de docs; `release.yml` tiene gate nativo.
+6. `scripts/ci/check-docs.sh` valida enlaces, secretos versionados, workflows,
+   SDD de JULIA, sintaxis de empaquetado y página de manual.
+7. `ci.yml` ejecuta CLI smoke, pruebas JULIA y job de docs; `release.yml` tiene gate nativo.
 8. `.opencode/agents/verifier.md` existe con permisos restringidos.
 9. `cargo test --locked -- --test-threads=1`, `fmt` y `clippy` en verde.
 10. `PLAN.md` y `README.md` enlazan este documento.
 11. CI de GitHub en verde para x86_64, aarch64 y Docs.
+12. La verificación raíz ejecuta JULIA y valida su SDD sin descargar modelos.
 
 ---
 
@@ -346,6 +368,11 @@ cargo test --locked -- --test-threads=1
 # CLI
 cargo run --locked -- --version
 cargo run --locked -- --self-test
+
+# JULIA: backend y escritorio
+(cd JULIA && cargo test --locked -- --test-threads=1)
+(cd JULIA && /usr/bin/python3 -m unittest discover -s tests -v)
+python3 scripts/ci/check_sdd.py
 ```
 
 ### 12.2 Mapa de archivos de verificación
@@ -353,14 +380,18 @@ cargo run --locked -- --self-test
 ```
 .opencode/agents/verifier.md     Agente verificador (subagent)
 scripts/ci/verify.sh             Suite completa
-scripts/ci/check-docs.sh         Documentación + man
-scripts/ci/check_docs.py         Enlaces, secretos, config
+scripts/ci/check-docs.sh         Documentación + SDD + man
+scripts/ci/check_docs.py         Enlaces, secretos, workflows, evidencias, empaquetado
+scripts/ci/check_sdd.py          Integridad de evidencias y trazabilidad JULIA
+scripts/ci/record_julia_evidence.py  Regenera logs y manifiesto de JULIA
 scripts/package-deb.sh           Empaquetado .deb + self-test
 scripts/uninstall-deb.sh         Desinstalación completa (datos + paquete)
 memvid-agent-core/src/selfcheck.rs   Checks de runtime
 memvid-agent-core/tests/cli.rs       Flags del binario
 memvid-agent-core/tests/network_ingest.rs  Fetch/feed/lote locales
 memvid-agent-core/tests/api_server.rs      API TCP real
+JULIA/docs/SDD-COMPATIBILIDAD-Y-BENCHMARK.md  SDD de modelos y benchmark
+JULIA/docs/PLAN-PRUEBAS-Y-TRAZABILIDAD.md     Matriz y criterios de aceptación
 .github/workflows/{ci,verify,release}.yml
 .gitea/workflows/{ci,verify,release}.yml
 ```

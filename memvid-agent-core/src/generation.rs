@@ -108,8 +108,9 @@ pub fn generate_chat_with_options(
         count_tokens,
     );
 
-    let prompt = prompt_builder.build(&trimmed, user_input, &rag_context);
-    let prompt_tokens = count_tokens(&prompt);
+    let prompt = prompt_builder.build_for_model(llm, &trimmed, user_input, &rag_context)?;
+    let add_special = prompt_builder.template() == crate::prompt::ChatTemplate::Auto;
+    let prompt_tokens = llm.tokenize(&prompt, add_special)?.len();
 
     if prompt_tokens as u32
         > context_policy
@@ -127,18 +128,15 @@ pub fn generate_chat_with_options(
 
     let (default_top_k, default_top_p, default_temp) = llm.sampling();
     let started = Instant::now();
-    let response = llm.generate_with(
+    let (response, completion_tokens) = llm.generate_with_bos_and_count(
         &prompt,
         max_tokens,
         options.top_k.unwrap_or(default_top_k),
         options.top_p.unwrap_or(default_top_p),
         options.temp.unwrap_or(default_temp),
+        add_special,
     )?;
     let elapsed_ms = started.elapsed().as_millis() as u64;
-    let completion_tokens = llm
-        .tokenize(&response, false)
-        .map(|tokens| tokens.len() as u32)
-        .unwrap_or_else(|_| estimate_tokens(&response));
     let tokens_estimated = estimate_tokens(&response);
     let tokens_per_second = if elapsed_ms > 0 {
         completion_tokens as f64 / (elapsed_ms as f64 / 1000.0)

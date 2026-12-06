@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Static documentation checks: required files, local links, secrets, man page.
+# Static documentation checks: required files, local links, secrets,
+# workflows, SDD evidence, packaging syntax and man page.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"

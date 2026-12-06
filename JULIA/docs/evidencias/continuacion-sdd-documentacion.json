@@ -1,0 +1,54 @@
+{
+  "created_at": "2026-12-06T05:41:15.380618+00:00",
+  "platform": "Linux-6.8.0-151-generic-x86_64-with-glibc2.39",
+  "status": "passed",
+  "checks": [
+    {
+      "name": "required_files",
+      "passed": true,
+      "output": "  ok    required files present\n"
+    },
+    {
+      "name": "markdown_links",
+      "passed": true,
+      "output": "  ok    local Markdown links resolve\n"
+    },
+    {
+      "name": "example_config",
+      "passed": true,
+      "output": "  ok    config.example.json has no API token\n"
+    },
+    {
+      "name": "secrets",
+      "passed": true,
+      "output": "  ok    no obvious secrets in tracked files\n"
+    },
+    {
+      "name": "workflow_structure",
+      "passed": true,
+      "output": "  ok    .github/workflows/ci.yml: YAML válido; .gitea/workflows/ci.yml: YAML válido; .github/workflows/verify.yml: YAML válido; .gitea/workflows/verify.yml: YAML válido; .github/workflows/release.yml: YAML válido; .gitea/workflows/release.yml: YAML válido\n"
+    },
+    {
+      "name": "evidence_hashes",
+      "passed": true,
+      "output": "  ok    7 logs íntegros, 21 modelos validados, 6 casos de integración y 5 fallos inyectados rechazados; smoke de Gemma 3 coherente\n"
+    },
+    {
+      "name": "packaging_syntax_and_diff",
+      "passed": true,
+      "output": "  ok    Sintaxis bash y diff sin errores\n"
+    }
+  ],
+  "scope": "Archivos requeridos, enlaces locales, configuración de ejemplo, secretos en archivos versionados, parseo YAML y pasos JULIA, integridad de evidencias SDD, smoke coherente con el catálogo y sintaxis de empaquetado. No es una ejecución remota de CI ni una auditoría de secretos.",
+  "source_sha256": {
+    "SDD.md": "e51c9c630b922711f560f99352bb9cfa23f86510e93ba629fb2459c59ee28f72",
+    "JULIA/README.md": "d2a0d02345995d22dcd900fd8fefe506689f4406822620473ee75f6559ca7696",
+    "JULIA/docs/SDD-COMPATIBILIDAD-Y-BENCHMARK.md": "4e62b0c3f8593b8bb935710fee89ba58328fe50f7ad14d89a5785a71d48405a3",
+    "JULIA/docs/PLAN-PRUEBAS-Y-TRAZABILIDAD.md": "f1054395dbb04fc7a46f6ce08cddc7fc865f60471858a875941c82bdd69d72e7",
+    "scripts/ci/check_docs.py": "1a6655f69466516e3666c70c615fd2f11c8ccea957a0a6af0669aa8d663dcf5a",
+    "scripts/ci/check_sdd.py": "0577877083bf7e6317a175fb348358243e9c272e29d639b6a3ce190e10106db4",
+    "scripts/ci/record_julia_evidence.py": "5b4ad0c8372cde6c14df2fb5c7192dc0b29a0372add12c861438f185475f3782",
+    "scripts/ci/check-docs.sh": "b5bb8fbff6611ac9f913cb09a36bafd201b4a6b0970c46fa950cc516bc878901",
+    "JULIA/crear-deb.sh": "87936ac4d8588e9bf4e6e99bd4a57e48876a8822e3ff485492bc751646f08cc5"
+  }
+}

@@ -5,14 +5,24 @@
 - local Markdown links resolve
 - config.example.json never contains a token
 - no obvious secrets in tracked text files
+- CI workflows parse and include the JULIA steps
+- SDD evidence and the model matrix stay consistent
+- packaging scripts keep valid shell syntax
 """
 
 from __future__ import annotations
 
+import importlib.util
 import json
 import re
+import subprocess
 import sys
 from pathlib import Path
+
+try:
+    import yaml
+except ImportError:  # pragma: no cover - reported as a lighter structural check
+    yaml = None
 
 REQUIRED = [
     "README.md",
@@ -28,6 +38,9 @@ REQUIRED = [
     "wiki/Usage.md",
     "wiki/Architecture.md",
     "wiki/Development.md",
+    "JULIA/README.md",
+    "JULIA/docs/SDD-COMPATIBILIDAD-Y-BENCHMARK.md",
+    "JULIA/docs/PLAN-PRUEBAS-Y-TRAZABILIDAD.md",
 ]
 
 DOC_FILES = [
@@ -40,6 +53,34 @@ DOC_FILES = [
     "wiki/Usage.md",
     "wiki/Architecture.md",
     "wiki/Development.md",
+    "JULIA/README.md",
+    "JULIA/docs/SDD-COMPATIBILIDAD-Y-BENCHMARK.md",
+    "JULIA/docs/PLAN-PRUEBAS-Y-TRAZABILIDAD.md",
+]
+
+WORKFLOWS = {
+    ".github/workflows/ci.yml": [
+        "python3-gi", "gir1.2-gtk-3.0",
+        "JULIA Python tests", "JULIA backend tests and formatting",
+    ],
+    ".gitea/workflows/ci.yml": [
+        "python3-gi", "gir1.2-gtk-3.0",
+        "JULIA Python tests", "JULIA backend tests and formatting",
+    ],
+    ".github/workflows/verify.yml": ["scripts/ci/verify.sh"],
+    ".gitea/workflows/verify.yml": ["scripts/ci/verify.sh"],
+    ".github/workflows/release.yml": [
+        "Documentation and SDD gate", "scripts/ci/check-docs.sh",
+    ],
+    ".gitea/workflows/release.yml": [
+        "Documentation and SDD gate", "scripts/ci/check-docs.sh",
+    ],
+}
+
+PACKAGING_SCRIPTS = [
+    "JULIA/crear-deb.sh",
+    "JULIA/iniciar.sh",
+    "JULIA/instalar.sh",
 ]
 
 LINK_RE = re.compile(r"\[[^\]]*\]\(([^)]+)\)")
@@ -47,6 +88,10 @@ SECRET_RE = re.compile(
     r"(ghp_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|"
     r"-----BEGIN [A-Z ]*PRIVATE KEY-----|sk-[A-Za-z0-9]{20,})"
 )
+BINARY_SUFFIXES = {
+    ".gguf", ".mv2", ".png", ".jpg", ".jpeg", ".gif", ".pdf", ".deb",
+    ".gz", ".zip", ".bin", ".rlib", ".rmeta", ".so", ".o", ".a", ".pyc",
+}
 
 
 def fail(msg: str) -> None:
@@ -102,16 +147,35 @@ def check_example_config(root: Path) -> None:
     ok("config.example.json has no API token")
 
 
+def tracked_files(root: Path) -> list[Path] | None:
+    """Return tracked files, or None when git metadata is unavailable."""
+    try:
+        result = subprocess.run(
+            ["git", "-C", str(root), "ls-files", "-z"],
+            capture_output=True,
+            check=True,
+        )
+    except (OSError, subprocess.CalledProcessError):
+        return None
+    return [root / name for name in result.stdout.decode().split("\0") if name]
+
+
 def check_secrets(root: Path) -> None:
-    skip_dirs = {".git", "target", "llama-cpp-turboquant", "models"}
+    tracked = tracked_files(root)
+    if tracked is None:
+        skip_dirs = {
+            ".git", "target", "llama-cpp-turboquant", "models", ".build",
+            "dist", ".test-extract", "__pycache__",
+        }
+        files = [
+            path for path in root.rglob("*")
+            if path.is_file() and not any(part in skip_dirs for part in path.parts)
+        ]
+    else:
+        files = [path for path in tracked if path.is_file()]
     hits: list[str] = []
-    for path in root.rglob("*"):
-        if not path.is_file() or any(part in skip_dirs for part in path.parts):
-            continue
-        if path.suffix.lower() in {
-            ".gguf", ".mv2", ".png", ".jpg", ".jpeg", ".gif", ".pdf", ".deb",
-            ".gz", ".zip", ".bin",
-        }:
+    for path in files:
+        if path.suffix.lower() in BINARY_SUFFIXES:
             continue
         try:
             text = path.read_text(encoding="utf-8", errors="ignore")
@@ -124,6 +188,90 @@ def check_secrets(root: Path) -> None:
     ok("no obvious secrets in tracked files")
 
 
+def check_workflows(root: Path) -> None:
+    messages: list[str] = []
+    for rel, markers in WORKFLOWS.items():
+        path = root / rel
+        text = path.read_text(encoding="utf-8")
+        if yaml is not None:
+            try:
+                data = yaml.safe_load(text)
+            except yaml.YAMLError as error:
+                fail(f"{rel}: YAML inválido: {error}")
+            if not isinstance(data, dict) or not data.get("jobs"):
+                fail(f"{rel}: falta la sección jobs")
+            mode = "YAML válido"
+        else:
+            if "jobs:" not in text:
+                fail(f"{rel}: falta la sección jobs")
+            mode = "estructura textual, PyYAML no instalado"
+        missing = [marker for marker in markers if marker not in text]
+        if missing:
+            fail(f"{rel}: faltan pasos o dependencias: {', '.join(missing)}")
+        messages.append(f"{rel}: {mode}")
+    ok("; ".join(messages))
+
+
+def load_check_sdd(root: Path):
+    spec = importlib.util.spec_from_file_location(
+        "check_sdd", root / "scripts/ci/check_sdd.py"
+    )
+    if spec is None or spec.loader is None:
+        fail("no se pudo cargar scripts/ci/check_sdd.py")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def check_evidence(root: Path) -> None:
+    evidence = root / "JULIA/docs/evidencias"
+    module = load_check_sdd(root)
+    try:
+        summary = module.validate(root)
+        injected = module.self_test(root)
+    except (OSError, ValueError, KeyError) as error:
+        fail(f"evidencia SDD: {error}")
+    injected_failures = [case for case in injected if case.get("kind") == "injected"]
+    rejected = [case for case in injected_failures if case["passed"]]
+    if len(rejected) != len(injected_failures):
+        fail("el validador SDD no rechaza todos los fallos inyectados")
+    try:
+        catalog = json.loads(
+            (root / "memvid-agent-core/src/models_catalog.json").read_text()
+        )
+        smoke = json.loads(
+            (evidence / "continuacion-gemma3-cpu-turbo3.json").read_text()
+        )
+    except (OSError, ValueError) as error:
+        fail(f"evidencia SDD: {error}")
+    known_hashes = {entry["sha256"] for entry in catalog}
+    results = smoke.get("results") or []
+    if not results or any(result.get("status") != "ok" for result in results):
+        fail("el smoke de Gemma 3 no está aprobado")
+    if any(result.get("model_sha256") not in known_hashes for result in results):
+        fail("el smoke de Gemma 3 no coincide con un hash del catálogo")
+    ok(
+        f"{summary['logs']} logs íntegros, {summary['models']} modelos validados, "
+        f"{summary['integration_cases']} casos de integración y "
+        f"{len(rejected)} fallos inyectados rechazados; smoke de Gemma 3 coherente"
+    )
+
+
+def check_packaging(root: Path) -> None:
+    for rel in PACKAGING_SCRIPTS:
+        result = subprocess.run(
+            ["bash", "-n", str(root / rel)], capture_output=True, text=True
+        )
+        if result.returncode != 0:
+            fail(f"bash -n {rel}: {result.stderr.strip()}")
+    result = subprocess.run(
+        ["git", "-C", str(root), "diff", "--check"], capture_output=True, text=True
+    )
+    if result.returncode != 0:
+        fail("git diff --check:\n    " + result.stdout.strip())
+    ok("Sintaxis bash y diff sin errores")
+
+
 def main() -> None:
     root = Path(sys.argv[1] if len(sys.argv) > 1 else ".").resolve()
     print(f"checking docs in {root}")
@@ -131,6 +279,9 @@ def main() -> None:
     check_links(root)
     check_example_config(root)
     check_secrets(root)
+    check_workflows(root)
+    check_evidence(root)
+    check_packaging(root)
     print("docs: OK")
 
 

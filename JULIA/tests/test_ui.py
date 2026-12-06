@@ -197,7 +197,7 @@ class FlowTests(unittest.TestCase):
             current_path = models_dir / 'actual.gguf'
             current_path.write_text('modelo', encoding='utf-8')
             julia.write_config({
-                'model': {'name': current['name'], 'path': str(current_path)},
+                'model': {'name': current['name'], 'path': str(current_path), 'chat_template': 'auto'},
                 'otra': 'se conserva',
             })
             config = julia.read_config()
@@ -208,10 +208,55 @@ class FlowTests(unittest.TestCase):
             updated = julia.read_config()
             self.assertEqual(updated['model']['name'], 'Qwen2.5-0.5B-Instruct')
             self.assertEqual(updated['model']['n_ctx'], 8192)
-            self.assertEqual(updated['model']['chat_template'], 'chatml')
+            self.assertEqual(updated['model']['chat_template'], 'auto')
             self.assertTrue(updated['model']['path'].endswith('qwen2.5-0.5b.gguf'))
             self.assertEqual(updated['otra'], 'se conserva')
             self.assertEqual(stat.S_IMODE((Path(d) / 'config.json').stat().st_mode), 0o600)
+
+    def test_selecting_current_model_updates_old_template_without_changing_path(self):
+        models = julia.load_models_catalog()
+        entry = next(item for item in models if item['id'] == 'gemma3-4b')
+        with tempfile.TemporaryDirectory() as d, patch('julia.HOME', Path(d)):
+            path = Path(d) / 'existing.gguf'
+            path.write_bytes(b'GGUF')
+            config = {'model': {'name': entry['name'], 'path': str(path), 'chat_template': 'chatml'}}
+            self.assertTrue(julia.apply_model(entry['id'], models, config))
+            self.assertEqual(julia.read_config()['model']['path'], str(path))
+            self.assertEqual(julia.read_config()['model']['chat_template'], 'auto')
+            config['model']['chat_template'] = 'manual:chatml'
+            self.assertFalse(julia.apply_model(entry['id'], models, config))
+
+    @patch('julia.GLib.idle_add')
+    @patch('julia.subprocess.Popen')
+    def test_backend_respects_cuda_layer_override_and_forces_cpu(self, popen, idle):
+        app = self.make_app()
+        process = Mock()
+        process.stdout = []
+        process.stderr = io.StringIO('')
+        process.returncode = 0
+        popen.return_value = process
+        with patch.dict('julia.os.environ', {'JULIA_N_GPU_LAYERS': '10'}):
+            app.backend = Path('/tmp/julia-backend-cuda')
+            app.start_backend()
+            self.assertEqual(popen.call_args.kwargs['env']['JULIA_N_GPU_LAYERS'], '10')
+            app.backend = Path('/tmp/julia-backend-avx2')
+            app.start_backend()
+            self.assertEqual(popen.call_args.kwargs['env']['JULIA_N_GPU_LAYERS'], '0')
+
+    @patch('julia.GLib.idle_add')
+    @patch('julia.subprocess.Popen')
+    def test_native_backend_abort_reports_stderr(self, popen, idle):
+        app = self.make_app()
+        process = Mock()
+        process.stdout = []
+        process.stderr = io.StringIO('CUDA error: out of memory\n')
+        process.returncode = -6
+        popen.return_value = process
+        app.start_backend()
+        events = [call.args[1] for call in idle.call_args_list
+                  if len(call.args) > 1 and isinstance(call.args[1], dict)]
+        self.assertTrue(any('CUDA error: out of memory' in event.get('text', '')
+                            for event in events))
 
     def test_map_urls_and_provider_setting(self):
         osm = julia.map_url('Madrid', 'osm')
@@ -526,3 +571,44 @@ class FlowTests(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+class InferenceSettingsTests(unittest.TestCase):
+    def test_save_preserves_identity_and_unrelated_settings(self):
+        with tempfile.TemporaryDirectory() as tmp, patch('julia.HOME', Path(tmp)):
+            config = {'model': {'path': '/models/gemma.gguf', 'sha256': 'hash'},
+                      'generation': {'max_tokens': 100}, 'other': True}
+            self.assertTrue(julia.apply_inference_settings(config, 8192, 128, 10))
+            saved = julia.read_config()
+            self.assertEqual(saved, config)
+            self.assertEqual(saved['model']['path'], '/models/gemma.gguf')
+            self.assertEqual(saved['model']['sha256'], 'hash')
+            self.assertEqual(saved['generation']['max_tokens'], 100)
+            self.assertEqual(saved['julia_inference']['n_batch'], 128)
+            self.assertFalse(julia.apply_inference_settings(config, 8192, 128, 10))
+
+    def test_invalid_settings_never_write(self):
+        with patch('julia.write_config') as write:
+            for values in [(0, 128, 10), (8192, 0, 10), (128, 256, 10),
+                           (8192, 128, -1), (8192, 128, 1000), (True, 1, 0)]:
+                with self.subTest(values=values), self.assertRaises(ValueError):
+                    julia.apply_inference_settings({}, *values)
+            write.assert_not_called()
+
+    def test_failed_write_does_not_mutate_configuration(self):
+        config = {'model': {'path': '/model.gguf'}}
+        with patch('julia.write_config', side_effect=OSError('disk full')):
+            with self.assertRaises(OSError):
+                julia.apply_inference_settings(config, 8192, 128, 10)
+        self.assertEqual(config, {'model': {'path': '/model.gguf'}})
+
+    def test_saved_settings_reach_backend_with_environment_precedence(self):
+        config = {'model': {'n_gpu_layers': 10}, 'julia_inference': {'n_batch': 128}}
+        cuda = Path('/backend-cuda')
+        env = julia.inference_environment(config, cuda, {})
+        self.assertEqual(env['JULIA_N_GPU_LAYERS'], '10')
+        self.assertEqual(env['ATEN_N_BATCH'], '128')
+        env = julia.inference_environment(config, cuda, {'ATEN_N_BATCH': '64', 'JULIA_N_GPU_LAYERS': '5'})
+        self.assertEqual(env['ATEN_N_BATCH'], '64')
+        self.assertEqual(env['JULIA_N_GPU_LAYERS'], '5')
+        self.assertEqual(julia.inference_environment(config, Path('/backend-cpu'), env)['JULIA_N_GPU_LAYERS'], '0')

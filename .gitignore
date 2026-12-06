@@ -8,6 +8,8 @@ memvid-agent-core/config.json
 .DS_Store
 .idea/
 .vscode/
+__pycache__/
+*.pyc
 *.gguf
 *.deb
 *.snap
