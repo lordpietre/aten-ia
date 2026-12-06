@@ -145,7 +145,12 @@ fn explicit_language(text: &str) -> Option<String> {
         r"(?i)\b(?:aprende|aprender|learn)\s+(?:a\s+|de\s+|el\s+|la\s+|sobre\s+)?([a-záéíóúñ+#.]+)",
     )
     .ok()?;
-    let raw = pattern.captures(text)?.get(1)?.as_str().to_lowercase();
+    let raw = pattern
+        .captures(text)?
+        .get(1)?
+        .as_str()
+        .trim_end_matches(|c: char| matches!(c, '.' | ',' | ';' | ':' | '!' | '?' | '¿' | '¡'))
+        .to_lowercase();
     let normalized = normalize(&raw);
     if normalized.len() < 2 || is_learning_stopword(&normalized) {
         return None;
@@ -240,18 +245,50 @@ fn project_files(root: &std::path::Path) -> Result<Vec<PathBuf>> {
         "py", "rs", "js", "mjs", "cjs", "ts", "tsx", "c", "h", "cpp", "cc", "cxx", "hpp", "java",
         "go", "php", "cs", "md", "txt", "toml", "json", "yaml", "yml", "html", "css", "sh",
     ];
+    const SENSITIVE_NAMES: &[&str] = &[
+        ".env",
+        ".netrc",
+        ".pgpass",
+        "id_rsa",
+        "id_dsa",
+        "id_ecdsa",
+        "id_ed25519",
+        "credentials.json",
+        "secrets.json",
+        "secrets.yaml",
+        "secrets.yml",
+        "config.json",
+    ];
+    const SENSITIVE_SUFFIXES: &[&str] = &[".pem", ".key", ".p12", ".pfx", ".keystore", ".jks"];
     if !root.is_dir() {
         bail!("Selecciona una carpeta de proyecto");
     }
     let mut pending = vec![root.to_path_buf()];
     let mut files = Vec::new();
     let mut total = 0u64;
+    let mut visited = 0usize;
     while let Some(dir) = pending.pop() {
-        let mut entries = std::fs::read_dir(&dir)?.collect::<std::io::Result<Vec<_>>>()?;
+        visited += 1;
+        if visited > 5000 {
+            break;
+        }
+        let entries = match std::fs::read_dir(&dir) {
+            Ok(entries) => entries,
+            Err(_) => continue,
+        };
+        let mut entries = match entries.collect::<std::io::Result<Vec<_>>>() {
+            Ok(entries) => entries,
+            Err(_) => continue,
+        };
         entries.sort_by_key(|e| e.file_name());
         for entry in entries {
             let name = entry.file_name().to_string_lossy().to_string();
+            let lower = name.to_lowercase();
             if name.starts_with('.')
+                || SENSITIVE_NAMES.contains(&lower.as_str())
+                || SENSITIVE_SUFFIXES
+                    .iter()
+                    .any(|suffix| lower.ends_with(suffix))
                 || matches!(
                     name.as_str(),
                     "target"
@@ -265,7 +302,10 @@ fn project_files(root: &std::path::Path) -> Result<Vec<PathBuf>> {
             {
                 continue;
             }
-            let ty = entry.file_type()?;
+            let ty = match entry.file_type() {
+                Ok(ty) => ty,
+                Err(_) => continue,
+            };
             if ty.is_dir() {
                 pending.push(entry.path());
                 continue;
@@ -282,7 +322,10 @@ fn project_files(root: &std::path::Path) -> Result<Vec<PathBuf>> {
             if !EXTS.contains(&extension.as_str()) {
                 continue;
             }
-            let size = entry.metadata()?.len();
+            let size = match entry.metadata() {
+                Ok(metadata) => metadata.len(),
+                Err(_) => continue,
+            };
             if size > 512 * 1024 || total + size > 8 * 1024 * 1024 {
                 continue;
             }
@@ -593,7 +636,22 @@ fn run() -> Result<()> {
     }
     Ok(())
 }
+#[cfg(target_os = "linux")]
+fn exit_with_parent() {
+    unsafe {
+        libc::prctl(libc::PR_SET_PDEATHSIG, libc::SIGTERM);
+        // The parent may have died before prctl was called.
+        if libc::getppid() == 1 {
+            std::process::exit(1);
+        }
+    }
+}
+
+#[cfg(not(target_os = "linux"))]
+fn exit_with_parent() {}
+
 fn main() {
+    exit_with_parent();
     if let Err(e) = run() {
         event(json!({"type":"error", "text":format!("{e:#}")}));
         std::process::exit(1);
@@ -636,6 +694,10 @@ mod tests {
             explicit_language("aprende de lisp"),
             Some("lisp".to_string())
         );
+        assert_eq!(
+            explicit_language("aprende python."),
+            Some("python".to_string())
+        );
         assert_eq!(explicit_language("aprende a programar"), None);
         assert!(only_learn_request("aprende de c++"));
         assert!(only_learn_request("aprende lisp"));
@@ -651,6 +713,9 @@ mod tests {
         std::fs::create_dir_all(root.join("target")).unwrap();
         std::fs::create_dir_all(root.join(".git")).unwrap();
         std::fs::write(root.join("src/main.py"), "print('hola')").unwrap();
+        std::fs::write(root.join("credentials.json"), "secret").unwrap();
+        std::fs::write(root.join("secrets.yaml"), "secret").unwrap();
+        std::fs::write(root.join("config.json"), "secret").unwrap();
         std::fs::write(root.join("target/ignored.py"), "ignore").unwrap();
         std::fs::write(root.join(".git/secret.py"), "ignore").unwrap();
         std::fs::write(root.join("large.py"), vec![b'x'; 512 * 1024 + 1]).unwrap();

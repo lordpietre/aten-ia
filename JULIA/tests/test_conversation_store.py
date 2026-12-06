@@ -84,6 +84,25 @@ class ConversationStoreTests(unittest.TestCase):
             self.assertTrue(store.active is not None)
             self.assertEqual(broken.read_text(encoding='utf-8'), '{no json')
 
+    def test_malformed_json_shapes_do_not_break_startup(self):
+        with tempfile.TemporaryDirectory() as d:
+            directory = Path(d) / 'conversations'
+            directory.mkdir()
+            (directory / 'null.json').write_text('null', encoding='utf-8')
+            (directory / 'list.json').write_text('[]', encoding='utf-8')
+            (directory / 'text.json').write_text('"x"', encoding='utf-8')
+            (directory / 'bad_messages.json').write_text(json.dumps({
+                'version': 1, 'id': 'bad', 'messages': ['hola']
+            }), encoding='utf-8')
+            (directory / 'bad_title.json').write_text(json.dumps({
+                'version': 1, 'id': 'ok', 'title': 7, 'messages': []
+            }), encoding='utf-8')
+            store = ConversationStore(directory)
+            self.assertTrue(store.active is not None)
+            self.assertEqual(store.active['id'], 'ok')
+            self.assertEqual(store.title, 'Nueva conversación')
+            self.assertEqual((directory / 'null.json').read_text(), 'null')
+
 
 if __name__ == '__main__':
     unittest.main()

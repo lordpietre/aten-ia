@@ -13,6 +13,7 @@ import subprocess
 import sys
 import threading
 import time
+import urllib.parse
 import uuid
 
 import gi
@@ -89,6 +90,60 @@ def write_backend_mode(mode):
     os.replace(temp, path)
 
 
+MAP_PROVIDERS = {'osm': 'OpenStreetMap', 'google': 'Google Maps'}
+
+
+def read_map_provider():
+    try:
+        value = (HOME / 'map_provider').read_text(encoding='utf-8').strip().lower()
+    except OSError:
+        return 'osm'
+    return value if value in MAP_PROVIDERS else 'osm'
+
+
+def write_map_provider(provider):
+    if provider not in MAP_PROVIDERS:
+        raise ValueError('Proveedor de mapas no válido')
+    path = HOME / 'map_provider'
+    path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+    temp = path.with_name('.map_provider.tmp')
+    temp.write_text(provider + '\n', encoding='utf-8')
+    os.chmod(temp, 0o600)
+    os.replace(temp, path)
+
+
+def map_url(place, provider='osm'):
+    """Fixed provider URLs; the place is always URL-encoded."""
+    query = urllib.parse.quote_plus(str(place).strip())
+    if provider == 'google':
+        return f'https://maps.google.com/maps?q={query}&z=13&output=embed'
+    return f'https://www.openstreetmap.org/search?query={query}'
+
+
+def google_map_html(place):
+    """Google's embed endpoint refuses to render as a top-level page."""
+    query = urllib.parse.quote_plus(str(place).strip())
+    return (
+        '<!doctype html><html><head><meta charset="utf-8">'
+        '<style>html,body,iframe{margin:0;padding:0;width:100%;height:100%;border:0}</style>'
+        '</head><body><iframe src="https://maps.google.com/maps?q='
+        + query
+        + '&amp;z=13&amp;output=embed" allowfullscreen></iframe></body></html>'
+    )
+
+
+def webkit_module():
+    """Load WebKit2GTK lazily so the rest of JULIA works without it."""
+    for version in ('4.1', '4.0'):
+        try:
+            gi.require_version('WebKit2', version)
+            from gi.repository import WebKit2
+            return WebKit2
+        except (ImportError, ValueError):
+            continue
+    return None
+
+
 def choose_backend():
     override = os.environ.get('JULIA_BACKEND')
     if override:
@@ -127,6 +182,8 @@ window.julia-window { background: #f6f4f3; color: #242124; }
 .julia-send { background: #e95420; color: #ffffff; border: 0; border-radius: 9px; font-weight: bold; padding: 9px 16px; }
 .julia-send:hover { background: #c94318; }
 .julia-voice { border-radius: 9px; padding: 8px 10px; }
+.julia-map { background: #ffffff; border-left: 1px solid #e8e2e5; }
+.julia-map-header { padding: 8px 10px; background: #f1e9ed; border-bottom: 1px solid #e8e2e5; }
 '''
 
 DARK_CSS = b'''
@@ -155,6 +212,8 @@ window.julia-window { background: #1f1d1e; color: #f2eef0; }
 .julia-send { background: #e95420; color: #ffffff; border: 0; border-radius: 9px; font-weight: bold; padding: 9px 16px; }
 .julia-send:hover { background: #f06a3a; }
 .julia-voice { border-radius: 9px; padding: 8px 10px; }
+.julia-map { background: #1f1d1e; border-left: 1px solid #3c3439; }
+.julia-map-header { padding: 8px 10px; background: #2c2529; border-bottom: 1px solid #3c3439; }
 '''
 
 
@@ -233,6 +292,16 @@ def conversation_text(messages, title=''):
     return '\n'.join(lines).strip() + '\n'
 
 
+def process_is_julia(pid):
+    """Avoid signalling an unrelated process if a stale PID was reused."""
+    try:
+        cmdline = Path(f'/proc/{pid}/cmdline').read_bytes()
+    except OSError:
+        return False
+    command = cmdline.replace(b'\0', b' ').decode('utf-8', errors='replace')
+    return 'julia.py' in command or '/julia-voz' in command
+
+
 def indicator(menu):
     lib = ctypes.CDLL('libayatana-appindicator3.so.1')
     lib.app_indicator_new.argtypes = [ctypes.c_char_p, ctypes.c_char_p, ctypes.c_int]
@@ -294,10 +363,16 @@ class Julia:
         self.title_deferred = {}
         self.input_index = None
         self.input_draft = ''
+        self.last_message_id = None
+        self.pending_id = None
+        self.map_visible = False
+        self.map_webview = None
+        self.map_unavailable = False
+        self.map_place = None
         self.store_error = None
         try:
             self.store = ConversationStore(HOME / 'conversations')
-        except (OSError, ValueError, json.JSONDecodeError) as exc:
+        except (OSError, ValueError, AttributeError, KeyError, json.JSONDecodeError) as exc:
             self.store = None
             self.store_error = str(exc)
 
@@ -330,8 +405,33 @@ class Julia:
         self.window.set_default_size(540, 720)
         self.window.set_size_request(400, 460)
         self.window.connect('delete-event', self._hide_window)
+        outer = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL)
+        self.window.add(outer)
         root = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
-        self.window.add(root)
+        outer.pack_start(root, True, True, 0)
+        self.map_panel = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
+        self.map_panel.get_style_context().add_class('julia-map')
+        self.map_panel.set_size_request(430, -1)
+        map_header = Gtk.Box(spacing=8)
+        map_header.get_style_context().add_class('julia-map-header')
+        self.map_title = label('Mapa', 'julia-meta')
+        self.map_title.set_ellipsize(Pango.EllipsizeMode.END)
+        map_header.pack_start(self.map_title, True, True, 0)
+        map_close = Gtk.Button(label='✕')
+        map_close.set_tooltip_text('Cerrar el mapa')
+        map_close.connect('clicked', self._hide_map)
+        map_header.pack_end(map_close, False, False, 0)
+        self.map_panel.pack_start(map_header, False, False, 0)
+        self.map_content = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
+        self.map_content.set_hexpand(True)
+        self.map_content.set_vexpand(True)
+        self.map_error = label('WebKit2GTK no está disponible. Instala gir1.2-webkit2-4.1.', 'julia-meta')
+        self.map_error.set_line_wrap(True)
+        self.map_error.set_selectable(True)
+        self.map_content.pack_start(self.map_error, False, False, 0)
+        self.map_panel.pack_start(self.map_content, True, True, 0)
+        outer.pack_end(self.map_panel, False, False, 0)
+        self.map_panel.hide()
 
         header = Gtk.Box(spacing=12)
         header.get_style_context().add_class('julia-header')
@@ -445,6 +545,7 @@ class Julia:
         hint = label('Intro para enviar · Mayús+Intro para una línea nueva', 'julia-meta')
         bottom.pack_end(hint, False, False, 0)
         self.window.show_all()
+        self.map_panel.hide()
 
     def _make_empty_state(self):
         box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
@@ -519,10 +620,84 @@ class Julia:
 
     def open_chat(self, *_):
         self.window.show_all()
+        if not self.map_visible:
+            self.map_panel.hide()
+        elif self.map_webview is not None:
+            self.map_error.hide()
         if self.store and self.store.messages and getattr(self, 'empty_box', None) is not None:
             self.empty_box.hide()
         self.window.present()
         self.input.grab_focus()
+        return False
+
+    def _ensure_map_widget(self):
+        if self.map_webview is not None:
+            return True
+        if self.map_unavailable:
+            return False
+        module = webkit_module()
+        if module is None:
+            self.map_unavailable = True
+            self.map_error.set_text(
+                'WebKit2GTK no está disponible. Instala el paquete '
+                'gir1.2-webkit2-4.1 para ver mapas dentro del chat.')
+            self.map_error.show()
+            return False
+        try:
+            view = module.WebView()
+            view.set_hexpand(True)
+            view.set_vexpand(True)
+            view.connect('load-failed', self._map_load_failed)
+            settings = view.get_settings()
+            if settings is not None:
+                settings.set_enable_javascript(True)
+            self.map_content.pack_start(view, True, True, 0)
+            view.show()
+            self.map_webview = view
+            self.map_error.hide()
+            return True
+        except Exception as exc:
+            self.map_unavailable = True
+            self.map_error.set_text(f'No se pudo iniciar WebKit: {exc}')
+            self.map_error.show()
+            return False
+
+    def _show_map(self, place):
+        place = str(place or '').strip()
+        if not place:
+            return
+        self.open_chat()
+        self.map_place = place
+        self._ensure_map_widget()
+        provider = read_map_provider()
+        provider_name = MAP_PROVIDERS.get(provider, provider)
+        self.map_title.set_text(f'Mapa: {place} · {provider_name}')
+        if self.map_webview is not None:
+            self.map_error.hide()
+            if provider == 'google':
+                self.map_webview.load_html(google_map_html(place), 'file:///')
+            else:
+                self.map_webview.load_uri(map_url(place, provider))
+        else:
+            self.map_error.show()
+        self.map_visible = True
+        self.map_panel.show_all()
+        if self.map_webview is not None:
+            self.map_error.hide()
+        width, height = self.window.get_size()
+        self.window.resize(max(width, 1050), max(height, 720))
+        self.set_status(f'Mapa de {place} · {provider_name}')
+        return False
+
+    def _hide_map(self, *_):
+        self.map_visible = False
+        self.map_panel.hide()
+        self.set_status('Mapa cerrado')
+        return False
+
+    def _map_load_failed(self, _view, _event, _uri, error):
+        message = getattr(error, 'message', None) or str(error)
+        self.set_status('No se pudo cargar el mapa: ' + message)
         return False
 
     def help(self, *_):
@@ -639,17 +814,39 @@ class Julia:
             gpu.set_active(True)
         else:
             cpu.set_active(True)
+        box.pack_start(label('Mapas', 'julia-empty-title'), False, False, 0)
+        map_note = label(
+            'Proveedor del mapa incrustado. OpenStreetMap no necesita clave; '
+            'Google Maps usa su página de mapas. La elección se guarda y se aplica al siguiente mapa.',
+            'julia-meta')
+        map_note.set_line_wrap(True)
+        box.pack_start(map_note, False, False, 0)
+        provider = Gtk.ComboBoxText()
+        provider.append('osm', 'OpenStreetMap')
+        provider.append('google', 'Google Maps')
+        provider.set_active_id(read_map_provider())
+        box.pack_start(provider, False, False, 0)
         dialog.show_all()
         response = dialog.run()
         mode = 'cuda' if gpu.get_active() else 'cpu'
+        provider_id = provider.get_active_id() or 'osm'
         dialog.destroy()
         if response == Gtk.ResponseType.OK:
+            try:
+                write_map_provider(provider_id)
+            except OSError as exc:
+                self.set_status('No se pudo guardar el proveedor de mapas: ' + str(exc))
             self._apply_backend_mode(mode)
+            if self.map_visible and self.map_place:
+                self._show_map(self.map_place)
         return False
 
     def _apply_backend_mode(self, mode):
         if self.busy:
             self.set_status('Espera a que termine la tarea actual para cambiar de procesador.')
+            return
+        if mode == 'cuda' and not (cuda_backend() and nvidia_info()):
+            self.set_status('No se pudo activar GPU: falta NVIDIA o el backend CUDA.')
             return
         try:
             write_backend_mode(mode)
@@ -659,6 +856,11 @@ class Julia:
         previous = self.backend
         self.backend = choose_backend()
         if mode == 'cuda' and 'cuda' not in self.backend.name:
+            try:
+                write_backend_mode('cpu')
+            except OSError:
+                pass
+            self.backend = cpu_backend()
             self.set_status('No se pudo activar GPU: falta NVIDIA o el backend CUDA.')
             return
         if self.backend == previous:
@@ -861,6 +1063,7 @@ class Julia:
             self._update_actions()
             return False
         self._render_message(message)
+        self.last_message_id = message.get('id')
         if role in ('assistant', 'tool'):
             self._maybe_title()
         else:
@@ -871,8 +1074,8 @@ class Julia:
         text = text.strip()
         if not text or self.recording is not None or not self.store:
             return False
-        if len(text) > 16000:
-            self.set_status('El mensaje supera el límite de 16 000 caracteres.')
+        if len(text) > 8000:
+            self.set_status('El mensaje supera el límite de 8 000 caracteres.')
             return False
         agent_mode = (not force_fast and bool(getattr(self, 'agent_button', None)
                                             and self.agent_button.get_active()))
@@ -880,8 +1083,9 @@ class Julia:
         file_request = system_tools.project_file_request(text)
         sandbox_code = system_tools.sandbox_request(text)
         open_file = system_tools.open_request(text)
+        map_place = system_tools.map_request(text)
         code_request = (not agent_mode and not host_multi and not file_request
-                        and not sandbox_code and not open_file
+                        and not sandbox_code and not open_file and not map_place
                         and system_tools.is_coding_request(text))
         if open_file:
             host_multi = []
@@ -913,7 +1117,7 @@ class Julia:
         else:
             tool = None if file_request else system_tools.identify(text)
             agent = not (tool or file_request) and system_tools.needs_agent(text)
-        local = bool(tool or file_request or host_multi or sandbox_code or open_file)
+        local = bool(tool or file_request or host_multi or sandbox_code or open_file or map_place)
         # Local tools can answer while the model is still downloading/loading.
         # A second chat request must wait so the pending message is not replaced.
         if self.busy and not (local and self.in_flight == 'chat' and not self.ready):
@@ -922,7 +1126,11 @@ class Julia:
             return False
         if not self._append('user', text):
             return False
+        message_id = getattr(self, 'last_message_id', None)
         self.spoken_input = spoken
+        if map_place:
+            self._show_map(map_place)
+            return True
         if open_file:
             self._request_open(open_file)
             return True
@@ -963,6 +1171,7 @@ class Julia:
                 return True
             if not self.ready:
                 self.pending = text
+                self.pending_id = message_id
                 self.pending_agent = True
                 self.busy = True
                 self.in_flight = 'chat'
@@ -971,7 +1180,7 @@ class Julia:
                 return True
             self._start_agent(text)
             return True
-        self._dispatch_chat(text)
+        self._dispatch_chat(text, message_id)
         return True
 
     def _run_tool(self, name):
@@ -1077,6 +1286,7 @@ class Julia:
     def _flush_pending(self):
         if self.pending and self.ready and not self.busy:
             pending, self.pending = self.pending, None
+            pending_id, self.pending_id = getattr(self, 'pending_id', None), None
             agent, self.pending_agent = self.pending_agent, False
             code, self.pending_code = self.pending_code, False
             if agent:
@@ -1084,7 +1294,7 @@ class Julia:
             elif code:
                 self._dispatch_code(pending)
             else:
-                self._dispatch_chat(pending)
+                self._dispatch_chat(pending, pending_id)
         return False
 
     def _start_agent(self, text):
@@ -1100,7 +1310,7 @@ class Julia:
         self.agent_thread = threading.Thread(target=self._run_agent, args=(text,), daemon=True)
         self.agent_thread.start()
 
-    def _recent_context(self, max_chars=4000):
+    def _recent_context(self, max_chars=2000):
         messages = self.store.messages[:-1] if self.store else []
         for message in reversed(messages):
             if message.get('role') == 'assistant' and isinstance(message.get('text'), str):
@@ -1196,6 +1406,7 @@ class Julia:
 
     def _confirm_agent(self, tool, args, detail):
         answer = {'ok': False}
+        holder = {'dialog': None}
         done = threading.Event()
 
         def ask():
@@ -1208,7 +1419,9 @@ class Julia:
             dialog.format_secondary_text((detail or tool)[:4000])
             dialog.add_buttons('Cancelar', Gtk.ResponseType.CANCEL, 'Permitir', Gtk.ResponseType.OK)
             dialog.set_default_response(Gtk.ResponseType.CANCEL)
+            holder['dialog'] = dialog
             response = dialog.run()
+            holder['dialog'] = None
             dialog.destroy()
             answer['ok'] = response == Gtk.ResponseType.OK
             done.set()
@@ -1217,6 +1430,11 @@ class Julia:
         GLib.idle_add(ask)
         while not done.wait(timeout=0.2):
             if self.cancel_event and self.cancel_event.is_set():
+                def close_dialog():
+                    if holder['dialog'] is not None:
+                        holder['dialog'].response(Gtk.ResponseType.CANCEL)
+                    return False
+                GLib.idle_add(close_dialog)
                 return False
         return answer['ok']
 
@@ -1406,9 +1624,10 @@ class Julia:
         self._update_actions()
         threading.Thread(target=self.start_backend, daemon=True).start()
 
-    def _chat_history(self, max_chars=8000):
-        messages = [m for m in self.store.messages[:-1]
-                    if m.get('role') in ('user', 'assistant', 'tool')]
+    def _chat_history(self, max_chars=6000, exclude_id=None):
+        messages = [m for m in self.store.messages
+                    if m.get('id') != exclude_id
+                    and m.get('role') in ('user', 'assistant', 'tool')]
         selected = []
         total = 0
         for message in reversed(messages):
@@ -1452,7 +1671,7 @@ class Julia:
         except (BrokenPipeError, OSError, AttributeError, RuntimeError, ValueError) as exc:
             self.handle({'type': 'error', 'text': 'No puedo comunicarme con el motor: ' + str(exc)})
 
-    def _dispatch_chat(self, text):
+    def _dispatch_chat(self, text, message_id=None):
         if self.failed:
             self._append('error', 'El motor de conversación está detenido. Pulsa «Reintentar motor» o usa las herramientas locales.')
             self.set_status('Motor detenido; pulsa «Reintentar motor» o usa las herramientas locales')
@@ -1462,12 +1681,14 @@ class Julia:
         self._update_actions()
         if not self.ready:
             self.pending = text
+            self.pending_id = message_id
             self.set_status('Mensaje en cola; se enviará al terminar la descarga.' if self.downloading
                             else 'Cargando modelo… Tu mensaje se enviará al terminar.')
             if self.spoken_input:
                 self._speak('Cargando modelo. Te responderé cuando esté listo.')
             return
-        payload = {'action': 'chat', 'text': text, 'history': self._chat_history()}
+        payload = {'action': 'chat', 'text': text,
+                   'history': self._chat_history(exclude_id=message_id)}
         try:
             self._write_backend(payload)
             self.set_status('Pensando…')
@@ -1477,7 +1698,7 @@ class Julia:
     def start_backend(self):
         env = os.environ.copy()
         if 'cuda' in self.backend.name:
-            env.setdefault('JULIA_N_GPU_LAYERS', '999')
+            env['JULIA_N_GPU_LAYERS'] = '999'
         else:
             env.pop('JULIA_N_GPU_LAYERS', None)
         process = None
@@ -1608,9 +1829,11 @@ class Julia:
                 self.project_loaded = True
             followup, self.followup = self.followup, None
             if followup:
-                # The last entry is the project result; the original user request
-                # is already in history, so a clear follow-up avoids a duplicate.
-                self._dispatch_chat('Analiza el proyecto seleccionado: ' + followup)
+                # The follow-up is a new user turn: persist it before sending it
+                # so the visible conversation and the backend history agree.
+                message = 'Analiza el proyecto seleccionado: ' + followup
+                if self._append('user', message):
+                    self._dispatch_chat(message, self.last_message_id)
         elif kind == 'error':
             with self.plan_lock:
                 if self.plan_event is not None:
@@ -1745,24 +1968,40 @@ class Julia:
                 self.process.stdin.flush()
             except OSError:
                 pass
-            if not self.ready:
-                # The backend cannot read stdin while downloading/loading.
+            try:
+                self.process.wait(timeout=3)
+            except subprocess.TimeoutExpired:
                 try:
                     self.process.terminate()
-                except OSError:
-                    pass
+                    self.process.wait(timeout=2)
+                except (OSError, subprocess.TimeoutExpired):
+                    try:
+                        self.process.kill()
+                    except OSError:
+                        pass
         Gtk.main_quit()
 
 
 if __name__ == '__main__':
-    HOME.mkdir(parents=True, exist_ok=True)
+    HOME.mkdir(parents=True, exist_ok=True, mode=0o700)
+    try:
+        os.chmod(HOME, 0o700)
+    except OSError:
+        pass
     lock = open(HOME / 'indicator.lock', 'a+')
+    try:
+        os.chmod(HOME / 'indicator.lock', 0o600)
+    except OSError:
+        pass
     try:
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
     except BlockingIOError:
         try:
             lock.seek(0)
-            os.kill(int(lock.read().strip()), signal.SIGUSR1)
+            pid = int(lock.read().strip())
+            if not process_is_julia(pid):
+                raise OSError('PID obsoleto')
+            os.kill(pid, signal.SIGUSR1)
         except (OSError, ValueError):
             subprocess.run(['notify-send', '-i', 'audio-input-microphone', 'JULIA',
                             'JULIA ya está abierta. Pulsa JULIA en la barra superior.'], check=False)

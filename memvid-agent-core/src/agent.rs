@@ -211,7 +211,6 @@ impl Agent {
                 .saturating_add(result.completion_tokens),
         };
         self.memory.append_conversation(batch)?;
-        self.memory.flush()?;
         Ok(result)
     }
 
@@ -241,7 +240,6 @@ impl Agent {
             tokens_used: tokens,
         };
         self.memory.append_conversation(batch)?;
-        self.memory.flush()?;
         Ok(())
     }
 

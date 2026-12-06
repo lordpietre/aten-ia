@@ -349,7 +349,8 @@ TOOLS = {'temperature': temperatures, 'memory': memory, 'disk': disk, 'cpu': cpu
 
 FILE_MAX_BYTES = 256 * 1024
 FILE_MAX_LINES = 400
-SENSITIVE_NAMES = {'.env', '.netrc', '.pgpass', 'id_rsa', 'id_dsa', 'id_ecdsa', 'id_ed25519'}
+SENSITIVE_NAMES = {'.env', '.netrc', '.pgpass', 'id_rsa', 'id_dsa', 'id_ecdsa', 'id_ed25519',
+                   'credentials.json', 'secrets.json', 'secrets.yaml', 'secrets.yml', 'config.json'}
 SENSITIVE_SUFFIXES = ('.pem', '.key', '.p12', '.pfx', '.keystore', '.jks')
 
 
@@ -390,6 +391,47 @@ def open_request(text):
         r'(?:aplicacion|aplicación|sistema|escritorio|editor|programa|app).*$',
         '', candidate, flags=re.I)
     return candidate.strip() or None
+
+
+MAP_NOISE = ('archivo', 'archivos', 'fichero', 'ficheros', 'carpeta', 'carpetas',
+             'directorio', 'temperatura', 'memoria', 'ram', 'disco', 'almacenamiento',
+             'cpu', 'procesador', 'red', 'ip', 'wifi', 'sistema', 'hora', 'fecha',
+             'reloj', 'codigo', 'programa', 'funcion', 'imagen', 'foto', 'tarea',
+             'herramienta', 'conversacion', 'mensaje', 'texto', 'proyecto', 'mapa',
+             'terminal', 'calculadora', 'puerta', 'pelicula', 'noticias', 'navegador',
+             'escritorio', 'chiste', 'cancion', 'video', 'juego', 'correo', 'email',
+             'documento', 'pdf', 'musica', 'clima', 'tiempo', 'trafico', 'horario',
+             'vuelo', 'tren', 'autobus')
+
+
+def map_request(text):
+    """Extract a place from an explicit request to show a map."""
+    value = str(text or '').strip()
+    patterns = (
+        r'(?i)\b(?:ver|mu[eé]strame|muestrame|ens[eé][nñ]ame|ensename|mostrar)\s+(.+?)\s+en\s+(?:el\s+)?mapa\b',
+        r'(?i)\b(?:ens[eé][nñ]ame|ensename|ens[eé][nñ]eme|mu[eé]strame|muestrame|mu[eé]streme|muestra)\s+(?:el\s+|un\s+|una\s+)?(?:mapa\s+(?:de\s+|del\s+)?)?(.+)$',
+        r'(?i)\bmapa\s+(?:de\s+|del\s+)?(.+)$',
+        r'(?i)\b(?:d[oó]nde|donde)\s+(?:est[aá]|esta|queda|se\s+encuentra)\s+(.+)$',
+        r'(?i)\b(?:c[oó]mo|como)\s+llegar\s+a\s+(.+)$',
+        r'(?i)^(.+?)\s+en\s+(?:el\s+)?mapa\b',
+    )
+    for pattern in patterns:
+        match = re.search(pattern, value)
+        if not match:
+            continue
+        place = match.group(1).strip().strip('¿?.,;:!¡"“”\'`')
+        place = re.sub(
+            r'\s+(?:en|con)\s+(?:google\s*maps|openstreetmap|open\s*street\s*map|osm|el\s+mapa|la\s+app|la\s+aplicaci[oó]n).*$',
+            '', place, flags=re.I).strip()
+        place = re.sub(r'\s+por\s+favor$', '', place, flags=re.I).strip()
+        place = re.sub(r'^(?:el|la|los|las|un|una)\s+', '', place, flags=re.I).strip()
+        place = re.sub(r'^mapa\s+(?:de\s+|del\s+)?', '', place, flags=re.I).strip()
+        if not place or len(place) > 120:
+            continue
+        if _has(_fold(place), MAP_NOISE):
+            continue
+        return place
+    return None
 
 
 def _project_file(project, candidate):
@@ -596,14 +638,18 @@ def _text_files(base, root):
     return files
 
 
-def grep_project(project, pattern, path='.', case_sensitive=False, max_results=80):
+def grep_project(project, pattern, path='.', case_sensitive=False, max_results=80, cancelled=None):
     try:
         root, target = _project_target(project, path, must_exist=True, allow_root=True)
+        if len(pattern) > 500:
+            raise ValueError('El patrón supera 500 caracteres')
         regex = re.compile(pattern, 0 if case_sensitive else re.I)
     except (re.error, OSError, ValueError) as exc:
         return ToolResult('fs.grep', 'Búsqueda', f'Patrón no válido: {exc}', False)
     hits = []
     for item in _text_files(target, root):
+        if cancelled and cancelled.is_set():
+            return ToolResult('fs.grep', 'Búsqueda', 'Búsqueda cancelada.', False)
         try:
             data = item.read_bytes()
         except OSError:
@@ -612,6 +658,8 @@ def grep_project(project, pattern, path='.', case_sensitive=False, max_results=8
             continue
         text = data.decode('utf-8', errors='replace')
         for number, line in enumerate(text.splitlines(), 1):
+            if cancelled and cancelled.is_set():
+                return ToolResult('fs.grep', 'Búsqueda', 'Búsqueda cancelada.', False)
             if regex.search(line):
                 hits.append(f'{item.relative_to(root)}:{number}: {line.strip()[:240]}')
                 if len(hits) >= max_results:
@@ -649,9 +697,9 @@ def edit_project_file(project, path, old, new, max_bytes=MAX_WRITE_BYTES):
         return ToolResult('fs.edit', 'Archivo editado', 'El reemplazo debe ser texto', False)
     try:
         root, target = _project_file(project, path)
-        data = target.read_bytes()
-        if len(data) > max_bytes:
+        if target.stat().st_size > max_bytes:
             raise ValueError(f'El archivo supera {max_bytes // 1024} KiB')
+        data = target.read_bytes()
         text = data.decode('utf-8')
         count = text.count(old)
         if count != 1:
@@ -700,6 +748,10 @@ def preview(tool, args, project):
         except (OSError, ValueError) as exc:
             return str(exc)
         if target.exists() and target.is_file():
+            size = target.stat().st_size
+            if size > MAX_WRITE_BYTES:
+                return (f'Reemplazar {path} ({size} bytes). El archivo es demasiado grande '
+                        f'para mostrar el diff; se guardará el nuevo contenido tras confirmar.')
             old = target.read_text(encoding='utf-8', errors='replace').splitlines()
             diff = list(difflib.unified_diff(old, str(content).splitlines(),
                                              fromfile='actual', tofile='nuevo', lineterm=''))
@@ -709,6 +761,9 @@ def preview(tool, args, project):
         path, old, new = args.get('path', ''), args.get('old', ''), args.get('new', '')
         try:
             root, target = _project_file(project, path)
+            if target.stat().st_size > MAX_WRITE_BYTES:
+                return (f'{path}: el archivo supera {MAX_WRITE_BYTES // 1024} KiB; '
+                        f'no se muestra el diff completo.')
             text = target.read_text(encoding='utf-8', errors='replace')
             updated = text.replace(old, new, 1)
             diff = list(difflib.unified_diff(text.splitlines(), updated.splitlines(),
@@ -989,10 +1044,19 @@ def sandbox_run(code, stdin_text='', timeout=10):
         (Path(work) / 'main.py').write_text(code, encoding='utf-8')
         args = [
             bwrap, '--ro-bind', '/', '/', '--tmpfs', '/home', '--tmpfs', '/root',
+            '--tmpfs', '/run',
             '--tmpfs', '/tmp', '--bind', work, '/tmp/work', '--chdir', '/tmp/work',
             '--unshare-net', '--unshare-pid', '--unshare-ipc', '--unshare-uts',
             '--die-with-parent', '--new-session', '--cap-drop', 'ALL',
-            '--dev', '/dev', '--proc', '/proc',
+            '--clearenv',
+            '--setenv', 'PATH', '/usr/bin:/bin',
+            '--setenv', 'HOME', '/tmp',
+            '--setenv', 'TMPDIR', '/tmp/work',
+            '--setenv', 'LANG', 'C.UTF-8',
+            '--setenv', 'LC_ALL', 'C.UTF-8',
+            '--setenv', 'TERM', 'dumb',
+            '--setenv', 'PYTHONNOUSERSITE', '1',
+            '--dev', '/dev', '--tmpfs', '/dev/shm', '--proc', '/proc',
             '/usr/bin/python3', '-I', '-B', 'main.py',
         ]
 
@@ -1407,7 +1471,7 @@ def execute(name, args=None, project=None, cancel=None, state_dir=None):
         if name == 'fs.glob':
             return glob_project(project, args.get('pattern', ''))
         if name == 'fs.grep':
-            return grep_project(project, args.get('pattern', ''), args.get('path', '.'))
+            return grep_project(project, args.get('pattern', ''), args.get('path', '.'), cancelled=cancel)
         if name == 'fs.write':
             return write_project_file(project, args.get('path', ''), args.get('content', ''))
         if name == 'fs.edit':

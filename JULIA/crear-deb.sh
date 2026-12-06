@@ -6,8 +6,8 @@ repo_dir="$(cd "$project_dir/.." && pwd)"
 backend="${JULIA_BACKEND_GENERIC:-$project_dir/.build/julia-backend-generic}"
 backend_avx2="${JULIA_BACKEND_AVX2:-$project_dir/.build/julia-backend-avx2}"
 backend_cuda="${JULIA_BACKEND_CUDA:-$project_dir/.build/julia-backend-cuda}"
-vosk_lib="${JULIA_VOSK_LIB:-$HOME/.local/share/julia/python/vosk/libvosk.so}"
-vosk_model="${JULIA_VOSK_MODEL:-$HOME/.local/share/julia/models/vosk-model-small-es-0.42}"
+vosk_lib="${JULIA_VOSK_LIB:-${JULIA_HOME:-$HOME/.local/share/julia}/python/vosk/libvosk.so}"
+vosk_model="${JULIA_VOSK_MODEL:-${JULIA_HOME:-$HOME/.local/share/julia}/models/vosk-model-small-es-0.42}"
 output="${JULIA_DEB_OUTPUT:-$project_dir/dist}"
 version="$(sed -n 's/^version = "\(.*\)"/\1/p' "$project_dir/Cargo.toml" | head -1)"
 arch="$(dpkg --print-architecture)"
@@ -27,7 +27,7 @@ else
   echo 'Aviso: no se incluye julia-backend-cuda; el paquete será solo CPU.' >&2
 fi
 install -m755 "$vosk_lib" "$stage/usr/lib/julia/libvosk.so"
-install -m644 "$project_dir/julia.py" "$project_dir/voz.py" "$project_dir/chat_store.py" \
+install -m644 "$project_dir/julia.py" "$project_dir/voz.py" \
   "$project_dir/conversation_store.py" "$project_dir/system_tools.py" \
   "$project_dir/agent_loop.py" "$stage/usr/lib/julia/"
 cp -aL "$vosk_model" "$stage/usr/share/julia/vosk-model-small-es-0.42"
@@ -59,8 +59,9 @@ Terminal=false
 Categories=Utility;
 StartupNotify=false
 DESKTOP
-install -m644 "$project_dir/README.md" "$stage/usr/share/doc/julia-voz/README.md"
-install -m644 "$project_dir/REVISION.md" "$stage/usr/share/doc/julia-voz/REVISION.md"
+readme="$project_dir/README.md"
+[[ -f "$readme" ]] || readme="$repo_dir/README.md"
+install -m644 "$readme" "$stage/usr/share/doc/julia-voz/README.md"
 install -m644 "$repo_dir/LICENSE" "$stage/usr/share/doc/julia-voz/copyright"
 /usr/bin/python3 "$project_dir/recopilar-licencias.py" "$stage/usr/share/doc/julia-voz/licencias"
 cat > "$stage/usr/share/doc/julia-voz/THIRD-PARTY.txt" <<'LICENSES'
@@ -95,28 +96,33 @@ chmod 755 "$stage/DEBIAN/postinst" "$stage/DEBIAN/postrm"
 mkdir -p "$work/debian"
 printf 'Source: julia-voz\nSection: utils\nPriority: optional\nMaintainer: Dinámicas Electrónicas <dinamicas.electronicas@gmail.com>\n\nPackage: julia-voz\nArchitecture: any\nDescription: JULIA\n' > "$work/debian/control"
 shlibdeps_args=(-e"$stage/usr/lib/julia/julia-backend-generic" -e"$stage/usr/lib/julia/julia-backend-avx2" -e"$stage/usr/lib/julia/libvosk.so")
+recommends=""
 if [[ -f "$stage/usr/lib/julia/julia-backend-cuda" ]]; then
-  # Any driver providing libcuda1 is enough; do not pin a specific NVIDIA release.
-  shlibdeps_args+=(-e"$stage/usr/lib/julia/julia-backend-cuda" -xlibnvidia-compute-580)
+  # CUDA is optional: keep it out of Depends so the CPU package installs on
+  # machines without an NVIDIA driver. The app only starts this backend when
+  # nvidia-smi is present and the user selected GPU mode.
+  shlibdeps_args+=(-e"$stage/usr/lib/julia/julia-backend-cuda" \
+    -xlibnvidia-compute-580 -xlibcuda1 -xlibcublas12 -xlibcudart12)
+  recommends="Recommends: libcuda1, libcublas12, libcudart12"
 fi
 shlibs="$(cd "$work" && dpkg-shlibdeps -O "${shlibdeps_args[@]}" | sed 's/^shlibs:Depends=//')"
-cuda_dep=""
-[[ -f "$stage/usr/lib/julia/julia-backend-cuda" ]] && cuda_dep=", libcuda1"
 size="$(du -sk "$stage/usr" | cut -f1)"
-cat > "$stage/DEBIAN/control" <<CONTROL
-Package: julia-voz
-Version: $version
-Architecture: $arch
-Maintainer: Dinámicas Electrónicas <dinamicas.electronicas@gmail.com>
-Installed-Size: $size
-Depends: $shlibs$cuda_dep, python3, python3-gi, gir1.2-gtk-3.0, libayatana-appindicator3-1, gnome-shell-extension-appindicator, bubblewrap, apparmor, pulseaudio-utils, speech-dispatcher, speech-dispatcher-espeak-ng, libnotify-bin
-Section: utils
-Priority: optional
-Homepage: https://github.com/lordpietre/aten-ia
-Description: Asistente de voz local con memoria para GNOME
- JULIA integra voz en español y un modelo local mediante aten-ia.
- Carga proyectos y aprende documentación en su memoria Memvid.
-CONTROL
+depends="$shlibs, python3, python3-gi, gir1.2-gtk-3.0, gir1.2-webkit2-4.1, libayatana-appindicator3-1, gnome-shell-extension-appindicator, xdg-utils, bubblewrap, apparmor, pulseaudio-utils, speech-dispatcher, speech-dispatcher-espeak-ng, libnotify-bin"
+{
+  printf 'Package: julia-voz\n'
+  printf 'Version: %s\n' "$version"
+  printf 'Architecture: %s\n' "$arch"
+  printf 'Maintainer: Dinámicas Electrónicas <dinamicas.electronicas@gmail.com>\n'
+  printf 'Installed-Size: %s\n' "$size"
+  printf 'Depends: %s\n' "$depends"
+  [[ -n "$recommends" ]] && printf '%s\n' "$recommends"
+  printf 'Section: utils\n'
+  printf 'Priority: optional\n'
+  printf 'Homepage: https://github.com/lordpietre/julia\n'
+  printf 'Description: Asistente de voz local con memoria para GNOME\n'
+  printf ' JULIA integra voz en español y un modelo local mediante aten-ia.\n'
+  printf ' Carga proyectos y aprende documentación en su memoria Memvid.\n'
+} > "$stage/DEBIAN/control"
 (cd "$stage" && find usr -type f -print0 | sort -z | xargs -0 md5sum > DEBIAN/md5sums)
 chmod 755 "$stage" "$stage/DEBIAN"
 mkdir -p "$output"

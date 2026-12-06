@@ -26,9 +26,14 @@ cp "$build/ggml/src/libggml.a" "$build/ggml/src/libggml-base.a" \
    "$build/ggml/src/libggml-cpu.a" "$cuda_lib" \
    "$build/src/libllama.a" "$build/common/libllama-common.a" "$libs/"
 (cd "$repo/memvid-agent-core" && \
-  CARGO_TARGET_DIR="$project/.build/target-cuda" \
+  CARGO_TARGET_DIR="$project/.build/target-cuda-$arch" \
+  CARGO_BUILD_JOBS="${JULIA_BUILD_JOBS:-4}" \
+  LLAMA_LOCAL_LIBS="$libs" \
+  cargo clean --release -p aten-ia >/dev/null 2>&1 || true)
+(cd "$repo/memvid-agent-core" && \
+  CARGO_TARGET_DIR="$project/.build/target-cuda-$arch" \
   CARGO_BUILD_JOBS="${JULIA_BUILD_JOBS:-4}" \
   LLAMA_LOCAL_LIBS="$libs" \
   cargo build --release --locked --manifest-path "$project/Cargo.toml")
-cp "$project/.build/target-cuda/release/julia-backend" "$project/.build/julia-backend-cuda"
+cp "$project/.build/target-cuda-$arch/release/julia-backend" "$project/.build/julia-backend-cuda"
 printf 'Backend CUDA: %s\n' "$project/.build/julia-backend-cuda"

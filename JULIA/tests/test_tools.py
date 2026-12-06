@@ -125,6 +125,21 @@ class ToolTests(unittest.TestCase):
             self.assertTrue(tools.todo_write(d, ['uno', 'dos']).ok)
             self.assertIn('2. dos', tools.todo_read(d).text)
 
+    def test_map_request_extracts_places_and_rejects_tools(self):
+        self.assertEqual(tools.map_request('enséñame Madrid'), 'Madrid')
+        self.assertEqual(tools.map_request('muéstrame el mapa de París'), 'París')
+        self.assertEqual(tools.map_request('¿Dónde está Roma?'), 'Roma')
+        self.assertEqual(tools.map_request('cómo llegar a Barcelona'), 'Barcelona')
+        self.assertEqual(tools.map_request('Madrid en el mapa'), 'Madrid')
+        self.assertEqual(tools.map_request('enséñame Madrid en Google Maps'), 'Madrid')
+        self.assertIsNone(tools.map_request('enséñame el archivo a.txt'))
+        self.assertIsNone(tools.map_request('muéstrame la temperatura'))
+        self.assertIsNone(tools.map_request('enséñame un mapa'))
+        self.assertIsNone(tools.map_request('abre la terminal'))
+        self.assertIsNone(tools.map_request('muéstrame las noticias'))
+        self.assertIsNone(tools.map_request('ver la película'))
+        self.assertIsNone(tools.map_request('abre la calculadora'))
+
     def test_time_routing_and_open_requests(self):
         self.assertEqual(tools.identify('¿Qué hora es?'), 'datetime')
         self.assertTrue(tools.datetime_info().ok)
@@ -224,6 +239,20 @@ class ToolTests(unittest.TestCase):
         self.assertTrue(result.ok)
         self.assertIn('home []', result.text)
         self.assertIn('sin red', result.text)
+
+    def test_sandbox_hides_session_environment(self):
+        if not tools.sandbox_supported():
+            self.skipTest('bubblewrap/namespaces de usuario no disponibles')
+        code = ('import os\n'
+                'print("env", sorted(k for k in os.environ if k in '
+                '("DBUS_SESSION_BUS_ADDRESS", "SSH_AUTH_SOCK", "XDG_RUNTIME_DIR", "DISPLAY")))\n'
+                'print("run_user", os.path.exists("/run/user"))\n'
+                'print("home", os.environ.get("HOME"))\n')
+        result = tools.sandbox_run(code)
+        self.assertTrue(result.ok)
+        self.assertIn('env []', result.text)
+        self.assertIn('run_user False', result.text)
+        self.assertIn('home /tmp', result.text)
 
     def test_sandbox_execute_tool(self):
         import shutil

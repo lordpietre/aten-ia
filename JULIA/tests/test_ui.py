@@ -25,6 +25,12 @@ class FlowTests(unittest.TestCase):
         app.title_pending = set()
         app.title_requests = {}
         app.title_deferred = {}
+        app.last_message_id = None
+        app.pending_id = None
+        app.map_visible = False
+        app.map_webview = None
+        app.map_unavailable = False
+        app.map_place = None
         app.busy = False
         app.in_flight = None
         app.followup = None
@@ -96,6 +102,12 @@ class FlowTests(unittest.TestCase):
         app.handle({'type': 'title', 'id': 'r1', 'text': '"Rust básico"'})
         app.store.set_title.assert_called_once_with('c1', 'Rust básico')
 
+    def test_map_request_opens_embedded_map(self):
+        app = self.make_app()
+        app._show_map = Mock()
+        self.assertTrue(app.submit_text('enséñame Madrid'))
+        app._show_map.assert_called_once_with('Madrid')
+
     def test_open_request_uses_tool(self):
         app = self.make_app()
         app._request_open = Mock()
@@ -144,6 +156,44 @@ class FlowTests(unittest.TestCase):
         self.assertIn('4096', text)
         self.assertIn('10.5 tok/s', text)
         self.assertIn('20 tok', text)
+
+    def test_chat_history_excludes_current_message_by_id(self):
+        app = self.make_app()
+        app.store.messages = [
+            {'id': '1', 'role': 'user', 'text': 'antes'},
+            {'id': '2', 'role': 'tool', 'text': 'resultado'},
+            {'id': '3', 'role': 'user', 'text': 'actual'},
+        ]
+        history = app._chat_history(exclude_id='3')
+        self.assertEqual([item['text'] for item in history], ['antes', 'resultado'])
+
+    def test_project_followup_is_persisted_as_user_message(self):
+        app = self.make_app()
+        app.in_flight = 'project'
+        app.followup = 'resume los archivos'
+        app._append = Mock(return_value=True)
+        app._dispatch_chat = Mock()
+        app.handle({'type': 'done', 'text': 'Proyecto indexado'})
+        app._append.assert_any_call('tool', 'Proyecto indexado', tool='project')
+        app._append.assert_any_call('user', 'Analiza el proyecto seleccionado: resume los archivos')
+        app._dispatch_chat.assert_called_once_with(
+            'Analiza el proyecto seleccionado: resume los archivos', None)
+
+    def test_map_urls_and_provider_setting(self):
+        osm = julia.map_url('Madrid', 'osm')
+        google = julia.map_url('Madrid', 'google')
+        self.assertIn('openstreetmap.org', osm)
+        self.assertIn('Madrid', osm)
+        self.assertIn('google.com', google)
+        self.assertIn('Madrid', google)
+        self.assertIn('<iframe', julia.google_map_html('Madrid'))
+        self.assertIn('Madrid', julia.google_map_html('Madrid'))
+        with tempfile.TemporaryDirectory() as d, patch('julia.HOME', Path(d)):
+            self.assertEqual(julia.read_map_provider(), 'osm')
+            julia.write_map_provider('google')
+            self.assertEqual(julia.read_map_provider(), 'google')
+            julia.write_map_provider('osm')
+            self.assertEqual(julia.read_map_provider(), 'osm')
 
     def test_input_history_navigation_preserves_draft(self):
         history = ['uno', 'dos']

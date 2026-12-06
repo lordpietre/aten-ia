@@ -19,6 +19,10 @@ class ConversationStore:
     def __init__(self, directory):
         self.directory = Path(directory)
         self.directory.mkdir(parents=True, exist_ok=True, mode=0o700)
+        try:
+            os.chmod(self.directory, 0o700)
+        except OSError:
+            pass
         self._items = {}
         self.active = None
         self.legacy_marker = self.directory / '.legacy_imported'
@@ -36,11 +40,19 @@ class ConversationStore:
                 item = json.loads(path.read_text(encoding='utf-8'))
             except (OSError, ValueError, TypeError):
                 continue
-            if item.get('version') != 1 or not item.get('id') or not isinstance(item.get('messages'), list):
+            if not isinstance(item, dict):
                 continue
-            item.setdefault('title', DEFAULT_TITLE)
-            item.setdefault('created', _now())
-            item.setdefault('updated', item['created'])
+            messages = item.get('messages')
+            if (item.get('version') != 1 or not item.get('id')
+                    or not isinstance(messages, list)
+                    or not all(isinstance(message, dict) for message in messages)):
+                continue
+            if not isinstance(item.get('title'), str):
+                item['title'] = DEFAULT_TITLE
+            if not isinstance(item.get('created'), str):
+                item['created'] = _now()
+            if not isinstance(item.get('updated'), str):
+                item['updated'] = item['created']
             self._items[item['id']] = item
 
     def _migrate_old_history(self):
@@ -51,8 +63,11 @@ class ConversationStore:
             return
         try:
             data = json.loads(legacy.read_text(encoding='utf-8'))
+            if not isinstance(data, dict) or data.get('version') != 1:
+                return
             messages = data.get('messages')
-            if data.get('version') != 1 or not isinstance(messages, list):
+            if (not isinstance(messages, list)
+                    or not all(isinstance(message, dict) for message in messages)):
                 return
             item = self._new_conversation(LEGACY_TITLE)
             item['messages'] = [message for message in messages
@@ -146,6 +161,8 @@ class ConversationStore:
                            for message in item.get('messages', []))
         imported = []
         for item in messages:
+            if not isinstance(item, dict):
+                continue
             role = item.get('role')
             text = item.get('text')
             if role not in ('user', 'assistant') or not isinstance(text, str):
@@ -177,6 +194,10 @@ class ConversationStore:
 
     def _save(self, item):
         self.directory.mkdir(parents=True, exist_ok=True, mode=0o700)
+        try:
+            os.chmod(self.directory, 0o700)
+        except OSError:
+            pass
         path = self.directory / f"{item['id']}.json"
         fd, temp = tempfile.mkstemp(prefix='.conversation-', dir=self.directory)
         try:

@@ -60,9 +60,13 @@ impl LanguagesCatalog {
 
         if cache_path.exists() {
             if let Ok(catalog) = Self::load_cache(&cache_path) {
-                return Ok(catalog);
+                if !catalog.is_empty() {
+                    return Ok(catalog);
+                }
+                eprintln!("[warn] Cache vacía, re-fetching catalog…");
+            } else {
+                eprintln!("[warn] Cache corrupted, re-fetching catalog…");
             }
-            eprintln!("[warn] Cache corrupted, re-fetching catalog…");
         }
 
         let catalog = Self::fetch()?;

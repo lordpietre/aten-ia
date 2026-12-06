@@ -112,6 +112,19 @@ class AgentLoopTests(unittest.TestCase):
                                  select_project=lambda: None)
         self.assertEqual(outcome, ('answer', 'sub ok'))
 
+    def test_task_propagates_subtask_error(self):
+        plan, _ = scripted([
+            '{"tool":"task","args":{"prompt":"falla"}}',
+            'no es json',
+            'tampoco es json',
+        ])
+        outcome = agent_loop.run('delega una subtarea que falla', plan,
+                                 lambda *args: None,
+                                 confirm=lambda *args: True,
+                                 select_project=lambda: None)
+        self.assertEqual(outcome[0], 'error')
+        self.assertIn('JSON', outcome[1])
+
     def test_cancel_before_starting(self):
         cancel = threading.Event()
         cancel.set()

@@ -5,7 +5,7 @@ import re
 import system_tools
 
 MAX_STEPS = 4
-MAX_RESULT = 4000
+MAX_RESULT = 2000
 DIRECT_READ_TOOLS = {'fs.read', 'fs.list', 'fs.glob', 'fs.grep', 'web.fetch',
                      'web.search', 'todo.read', 'host.temperature', 'host.memory',
                      'host.disk', 'host.cpu', 'host.network', 'host.system'}
@@ -124,7 +124,7 @@ def user_prompt(task, project, steps, context=''):
     lines = [f'Petición: {task}', f'Proyecto: {project or "ninguno"}']
     if context:
         lines.append('Contexto reciente:')
-        lines.append(context[:4000])
+        lines.append(context[:2000])
     lines.append('Pasos anteriores:')
     if not steps:
         lines.append('(ninguno)')
@@ -204,7 +204,7 @@ def run(task, plan, execute, confirm, select_project, cancel=None,
             last_result = result
             steps.append({'tool': name,
                           'result': f'{outcome[0]}: {outcome[1][:MAX_RESULT]}'})
-            return ('answer', outcome[1])
+            return outcome
         spec = system_tools.TOOL_SPECS.get(name)
         if spec is None:
             steps.append({'tool': name, 'result': f'Herramienta desconocida: {name}'})

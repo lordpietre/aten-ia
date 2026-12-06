@@ -1,131 +1,738 @@
 # JULIA
 
-JULIA es un asistente de voz local para Ubuntu y GNOME, con un indicador en la barra superior. Usa aten-ia, llama.cpp con TurboQuant y memoria Memvid. El chat se puede ocultar y volver a abrir desde el indicador; no es una ventana que haya que dejar siempre visible.
+JULIA es un asistente local para Ubuntu/GNOME que combina chat, voz, memoria persistente y herramientas reales del sistema. Se abre desde un icono en la barra superior, funciona sin enviar la conversación a servicios externos y usa un modelo GGUF local mediante [aten-ia](https://github.com/lordpietre/aten-ia), llama.cpp y Memvid.
 
-El diseño de las próximas funciones (hora, apertura de archivos, descargas, paquetes, conversaciones, aprendizaje y sandbox) está en [SDD_MEJORAS.md](SDD_MEJORAS.md).
+- Repositorio: <https://github.com/lordpietre/julia>
+- Núcleo compartido: <https://github.com/lordpietre/aten-ia>
+- Licencia: Apache-2.0
+- Plataforma principal: Ubuntu 24.04 amd64, GNOME Shell 46. El paquete está preparado para Ubuntu 24.04 o posterior.
 
-## Instalar y arrancar
+---
 
-Instala el paquete proporcionado con el instalador de aplicaciones o con:
+## Índice
+
+1. [Qué hace](#qué-hace)
+2. [Arquitectura](#arquitectura)
+3. [Requisitos](#requisitos)
+4. [Instalación del paquete](#instalación-del-paquete)
+5. [Primer arranque](#primer-arranque)
+6. [Uso diario](#uso-diario)
+7. [Conversaciones y memoria](#conversaciones-y-memoria)
+8. [Proyectos y archivos](#proyectos-y-archivos)
+9. [Herramientas deterministas](#herramientas-deterministas)
+10. [Agente y tool calling](#agente-y-tool-calling)
+11. [Código y sandbox](#código-y-sandbox)
+12. [Aprendizaje de lenguajes](#aprendizaje-de-lenguajes)
+13. [CPU y GPU](#cpu-y-gpu)
+14. [Datos y configuración](#datos-y-configuración)
+15. [Estructura del repositorio](#estructura-del-repositorio)
+16. [Módulos y funciones](#módulos-y-funciones)
+17. [Seguridad y límites](#seguridad-y-límites)
+18. [Compilación](#compilación)
+19. [Empaquetado `.deb`](#empaquetado-deb)
+20. [Integración continua](#integración-continua)
+21. [Pruebas](#pruebas)
+22. [Solución de problemas](#solución-de-problemas)
+23. [Limitaciones y siguientes pasos](#limitaciones-y-siguientes-pasos)
+24. [Licencia](#licencia)
+
+---
+
+## Qué hace
+
+JULIA combina dos rutas de respuesta:
+
+- **Ruta determinista:** las consultas claras del equipo se ejecutan directamente, sin pedir al modelo que elija una herramienta. Funciona incluso mientras el modelo se descarga o carga. Ejemplos: temperatura, memoria, disco, CPU, red, sistema, hora, lectura de un archivo y apertura de un archivo.
+- **Ruta del modelo:** el chat general, la escritura de código, los títulos de conversación y las tareas de varios pasos usan el modelo local. En modo agente, el modelo recibe un catálogo reducido de herramientas, responde con JSON y Python valida y ejecuta cada acción.
+
+Capacidades principales:
+
+- Chat GTK en español, con tema claro/oscuro, texto seleccionable y bloques de código monoespaciados.
+- Indicador en la barra superior para abrir u ocultar el chat, crear conversaciones, copiar el historial, hablar, abrir proyectos o salir.
+- Conversaciones independientes, guardadas de forma atómica y con título generado por el modelo.
+- Historial de entrada con `↑`/`↓` y copia de la conversación completa.
+- Voz local con Vosk y respuesta hablada con Speech Dispatcher.
+- Memoria persistente Memvid: conocimiento, proyectos y lotes de conversación.
+- Aprendizaje de documentación por lenguaje (`aprende python`, `aprende lisp`, `/learn c++`).
+- Herramientas de host, archivos, proyecto, shell acotado, web, tareas y sandbox.
+- Panel de mapas incrustado con WebKit2GTK; proveedor OpenStreetMap o Google Maps seleccionable.
+- Backends CPU genérico, CPU AVX2 y GPU NVIDIA CUDA.
+- Paquete `.deb` con el programa, los backends, Vosk y el modelo de voz en español.
+
+---
+
+## Arquitectura
+
+```text
+┌──────────────────────────────────────────────────────────────┐
+│ JULIA (Python + GTK3)                                       │
+│  julia.py        interfaz, indicador, conversaciones, voz    │
+│  system_tools.py herramientas deterministas y confirmaciones │
+│  agent_loop.py   planificador JSON y bucle de herramientas   │
+│  conversation_store.py  un JSON atómico por conversación     │
+│  voz.py          enlace ctypes con Vosk                      │
+└───────────────┬──────────────────────────────────────────────┘
+                │ JSON por stdin/stdout
+┌───────────────▼──────────────────────────────────────────────┐
+│ julia-backend (Rust)                                         │
+│  src/main.rs: chat, code, title, plan, file, project, learn  │
+│  memvid-agent-core: llama.cpp, Memvid, catálogo de lenguajes │
+└───────────────┬──────────────────────────────────────────────┘
+                │
+┌───────────────▼──────────────────────────────────────────────┐
+│ Modelo GGUF local + memoria .mv2 + documentos indexados      │
+└──────────────────────────────────────────────────────────────┘
+```
+
+La interfaz nunca ejecuta directamente texto generado por el modelo. El agente propone una herramienta y sus argumentos; `system_tools.py` valida la ruta, el esquema y los límites, pide confirmación cuando corresponde y devuelve un resultado estructurado.
+
+---
+
+## Requisitos
+
+### Para usar el `.deb`
+
+- Ubuntu 24.04 amd64 o posterior, GNOME y la extensión **Ubuntu AppIndicators** activa.
+- Conexión a Internet en el primer arranque para descargar el modelo de lenguaje (~1,1 GB).
+- Espacio libre para el modelo y la memoria (`~/.local/share/julia`).
+- Micrófono y PulseAudio para la voz; Speech Dispatcher para la respuesta hablada.
+- `bubblewrap` y AppArmor para el sandbox; el paquete instala el perfil necesario.
+- `gir1.2-webkit2-4.1` para el panel de mapas incrustado.
+- `xdg-utils` para abrir archivos con la aplicación predeterminada.
+- Opcional: GPU NVIDIA con driver y bibliotecas CUDA para el backend GPU.
+
+### Para compilar
+
+- Rust 1.100.0 (fijado por `rust-toolchain.toml`).
+- `build-essential`, `cmake`, `libssl-dev`, `clang`, `libclang-dev`, `pkg-config`.
+- `dpkg-dev`, `fakeroot`, `binutils` para el paquete.
+- Para CUDA: `nvidia-cuda-toolkit` y `g++-12`.
+- Python 3, `python3-gi` y `gir1.2-gtk-3.0` para ejecutar las pruebas de interfaz.
+
+---
+
+## Instalación del paquete
 
 ```bash
 sudo apt install ./julia-voz_0.1.0_amd64.deb
 ```
 
-Abre **JULIA** en el menú de aplicaciones: aparecerá un panel con botones para hablar, escribir o abrir un proyecto. Puedes cerrarlo y volver a abrir JULIA desde el menú de aplicaciones, o usar el indicador JULIA de la barra superior. En Ubuntu es necesaria la extensión **Ubuntu AppIndicators** activa para el indicador; el paquete instala su dependencia, pero si el usuario la ha desactivado tendrá que activarla desde Extensiones. El `.deb` incluye el programa, el reconocedor Vosk y su modelo de voz en español. No requiere instalar Rust ni pip. El paquete disponible es para **amd64** y está construido en Ubuntu 24.04; la compatibilidad con Ubuntu 26.04 debe verificarse allí.
+Después abre **JULIA** en el menú de aplicaciones o pulsa su icono en la barra superior. El paquete incluye:
 
-En el primer inicio descarga Qwen2.5 1.5B Instruct Q4_K_M (~1,1 GB) desde Hugging Face y verifica su SHA-256. Mientras descarga y carga, se puede escribir o hablar: JULIA indicará que está cargando y enviará una solicitud pendiente al finalizar. La barra de estado muestra el progreso de la descarga y permite cancelarla; si el motor falla o se cancela, **Reintentar motor** lo inicia otra vez sin borrar el historial. Mientras el modelo carga, las consultas directas al equipo (temperatura, memoria, disco, CPU, red y archivos del proyecto) siguen disponibles. La primera descarga necesita Internet y espacio libre. Las solicitudes se procesan de una en una.
+- `/usr/bin/julia-voz` — lanzador que elige AVX2 o genérico según la CPU.
+- `/usr/lib/julia/julia.py`, `system_tools.py`, `agent_loop.py`, `conversation_store.py`, `voz.py`.
+- `/usr/lib/julia/julia-backend-generic`, `julia-backend-avx2` y, si se compiló, `julia-backend-cuda`.
+- `/usr/lib/julia/libvosk.so` y `/usr/share/julia/vosk-model-small-es-0.42`.
+- `/usr/share/applications/julia-voz.desktop`.
+- `/etc/apparmor.d/bwrap` para permitir el sandbox de usuario.
 
-Las consultas al equipo son deterministas y no dependen de que el modelo «decida» usar una herramienta: se reconocen aunque haya errores de escritura como «temperratura». Escribe «ayuda» o pulsa **?** para ver el catálogo: temperatura, memoria, disco, CPU, red, sistema, lectura de archivos y pruebas de proyecto. La herramienta de red muestra solo direcciones locales; no consulta servicios externos.
+Desinstalar el paquete no borra `~/.local/share/julia`: conserva conversaciones, configuración, modelos y conocimiento. Para borrar también los datos personales hay que eliminar esa carpeta manualmente.
 
-La ventana sigue el tema claro u oscuro de GNOME, permite seleccionar y copiar el texto y muestra los bloques de código con tipografía monoespaciada. El borrador escrito se conserva mientras el motor trabaja.
+---
 
-Pulsa **Hablar**, habla y después **Terminar de hablar** en el panel de grabación. El audio se procesa en el equipo y la respuesta se pronuncia mediante Speech Dispatcher. Elige el micrófono deseado en la configuración de sonido de Ubuntu. Se puede escribir en lugar de hablar y consultar la última respuesta. El micrófono solo se activa al pulsar Hablar.
+## Primer arranque
 
-## Proyectos y aprendizaje
+1. JULIA crea `~/.local/share/julia/` y arranca el backend.
+2. Si falta el modelo, descarga `Qwen2.5-1.5B-Instruct-Q4_K_M.gguf` desde Hugging Face y verifica su SHA-256.
+3. Mientras descarga o carga, se puede escribir o hablar. El mensaje queda en cola y se envía al terminar.
+4. La barra de estado muestra descarga, carga, errores y la opción de cancelar o reintentar el motor.
+5. Las consultas deterministas del equipo siguen funcionando durante la carga.
 
-Selecciona **Mirar un proyecto** y elige su carpeta; también puedes decir o escribir «mira este proyecto» para que JULIA solicite la carpeta. Analiza hasta 200 archivos de código y texto, con un máximo de 512 KiB por archivo y 8 MiB en total. Omite carpetas ocultas, `target`, `node_modules`, `vendor`, `dist`, `build`, `venv`, `__pycache__` y enlaces simbólicos. Solo accede a la carpeta seleccionada; no ejecuta su código. Después puedes preguntar por el proyecto. La búsqueda se basa en palabras clave, por lo que puede no recuperar todos los fragmentos pertinentes.
+El modelo se puede cambiar en `config.json`. El modelo de voz se puede preparar en desarrollo con `JULIA/preparar-voz.sh`.
 
-También puedes pedir «lee el archivo ruta/dentro/del/proyecto». JULIA muestra el contenido con números de línea, limitado a 256 KiB y 400 líneas. Solo lee rutas dentro de la carpeta elegida: rechaza rutas absolutas, `..`, enlaces que salgan del proyecto, archivos binarios y nombres habituales de credenciales (`.env`, claves privadas y almacenes de certificados).
+---
 
-Para ejecutar las pruebas del proyecto, pide «ejecuta las pruebas del proyecto». JULIA muestra la carpeta y un comando fijo (Cargo, `unittest` o `npm`) y exige confirmación antes de iniciarlo. La ejecución usa tus permisos, tiene un límite de 60 segundos y de salida, y se puede cancelar. Indexar un proyecto no ejecuta su código; la única ejecución de procesos es esta prueba confirmada.
+## Uso diario
 
-Al detectar un lenguaje en un mensaje, archivo o proyecto, intenta primero el equivalente a `/learn`: descarga hasta tres recursos de ese lenguaje del catálogo de aten-ia, los indexa y los guarda en `.mv2`; después responde. Por ejemplo, «hazme algo en C» activa el aprendizaje de C, y un archivo `.py` activa el de Python. La detección es heurística: admite Python, Rust, JavaScript, TypeScript, C, C++, Java, Go, PHP y C#. Los archivos de proyecto que mencionan lenguajes adicionales pueden activarlos también. Si el catálogo o sus recursos fallan, muestra una notificación, responde con lo disponible y vuelve a intentar el aprendizaje en una consulta posterior. Las descargas de documentación necesitan Internet y cada recurso tiene un plazo de 20 segundos y un límite de 5 MiB. No se envían a estos sitios las conversaciones ni el audio.
+### Ventana e indicador
 
-## Agente y herramienta (tool calling)
+- El icono **JULIA** de la barra abre o cierra el chat.
+- **☰** abre la lista de conversaciones y permite crear otra.
+- **⧉** copia título, roles, fechas y todos los mensajes.
+- **⚙** abre Configuración: CPU o GPU NVIDIA.
+- **?** muestra el catálogo de herramientas.
+- **🛠** activa el modo agente para tareas de varios pasos.
+- **🔊 Voz** activa o desactiva la respuesta hablada.
+- **Proyecto** selecciona una carpeta para indexarla.
+- **Reintentar motor** reinicia el backend sin borrar el historial.
+- **Cancelar tarea** interrumpe una descarga, una herramienta o el agente.
 
-JULIA usa dos rutas para no gastar tokens en lo sencillo:
+### Teclado
 
-- **Ruta determinista**: temperatura, memoria, disco, CPU, red, sistema y lecturas explícitas de archivos se ejecutan directamente, sin pedir al modelo que decida. Varias consultas al equipo en un mismo mensaje («temperatura y memoria») se resuelven también sin el modelo. Tolera errores de escritura.
-- **Ruta de agente (🛠)**: para tareas de varios pasos, activa el botón 🛠 o escribe una petición como «lista los archivos y resúmeme los cambios». El modelo recibe un catálogo compacto de herramientas y responde solo con JSON; Python valida la acción, pide confirmación si hace falta, la ejecuta y devuelve el resultado al modelo. El bucle se limita a 4 pasos.
-
-Herramientas del agente:
-
-| Herramienta | Función |
+| Atajo | Acción |
 |---|---|
-| `fs.list`, `fs.glob`, `fs.grep` | Listar, buscar por patrón y buscar texto dentro del proyecto |
-| `fs.read`, `fs.write`, `fs.edit`, `fs.delete` | Leer, crear/sobrescribir, reemplazar y borrar archivos |
-| `fs.open` | Abrir un archivo con la aplicación predeterminada |
-| `host.datetime` | Fecha, hora y zona horaria local |
-| `web.download` | Descargar una URL a `~/Downloads` |
-| `shell.run` | Ejecutar un comando dentro del proyecto, sin shell libre ni tuberías |
-| `web.fetch`, `web.search` | Descargar una URL o buscar en la web |
-| `todo.read`, `todo.write` | Leer y guardar una lista de tareas |
-| `task` | Delega una subtarea acotada (2 pasos, sin recursión) |
-| `project.select`, `project.tests` | Elegir proyecto y ejecutar sus pruebas |
-| `host.*` | Temperatura, memoria, disco, CPU, red y sistema |
+| `Intro` | Enviar el mensaje |
+| `Mayús+Intro` | Nueva línea sin enviar |
+| `↑` | Recuperar el último mensaje enviado; otra vez, el anterior |
+| `↓` | Avanzar en el historial y recuperar el borrador al final |
 
-Las escrituras, borrados, comandos y accesos web muestran la acción y piden confirmación. Las lecturas y búsquedas no modifican nada. Las rutas quedan confinadas al proyecto seleccionado; las credenciales habituales no se muestran al leer.
+### Voz
 
-Límites actuales: `task` delega en el mismo agente, sin sesión independiente ni recursión; `shell.run` no admite `|`, `>`, `;` ni `&&`; la búsqueda web depende de DuckDuckGo y puede ser bloqueada; y un modelo de 1,5B puede equivocarse al elegir herramientas, por lo que la ruta determinista sigue siendo la preferida para consultas claras.
+Pulsa **🎙 Hablar**, habla y pulsa **■ Terminar de hablar**. Vosk transcribe en local; la respuesta se reproduce con `spd-say` si **🔊 Voz** está activo. El micrófono solo se abre al pulsar Hablar. La precisión depende del micrófono y del modelo Vosk.
 
-## Código, sandbox y métricas
+### Consultas rápidas
 
-Las peticiones de programación («haz una función en Python…», «corrige este código…») usan un prompt específico de programación: JULIA escribe código completo con sus imports y no responde que no puede acceder al hardware. Puedes pedir que se pruebe en el sandbox:
+Escribe o pulsa los botones de temperatura, memoria, disco, CPU, red u hora. También puedes preguntar «¿qué herramientas tienes?» o «ayuda».
 
-- `sandbox.run` ejecuta Python con **bubblewrap**: sin red, `$HOME` oculto, sistema de solo lectura y un directorio temporal de trabajo.
-- Las peticiones explícitas «ejecuta en el sandbox este código: …» extraen el código y lo ejecutan directamente tras confirmación, sin depender del planificador.
-- Límites: 64 KiB de código, 32 KiB de salida, 10 s por defecto (máximo 15 s), CPU/memoria/ficheros acotados.
-- Requiere `bubblewrap`. El paquete incluye un perfil de AppArmor para `bwrap` y lo carga al instalar, porque Ubuntu 24.04 restringe los namespaces de usuario. La ejecución se confirma antes de iniciarse.
+### Mapas
 
-La barra de estado muestra `Contexto: N · X tok/s · tokens` después de cada respuesta o planificación. El tamaño de contexto procede del backend y la velocidad se calcula con los tokens reales generados y el tiempo medido.
+Pide «enséñame Madrid», «muéstrame el mapa de París», «¿dónde está Roma?» o «cómo llegar a Barcelona». JULIA amplía la ventana y muestra un panel WebKit con el mapa; no hace falta que el modelo esté cargado.
 
-## Historial de entrada y copia
+- El proveedor se elige en **⚙ Configuración → Mapas**.
+- **OpenStreetMap** abre la búsqueda y el mapa de OpenStreetMap.
+- **Google Maps** usa su endpoint de mapa incrustado dentro de un iframe.
+- El botón **✕** del panel cierra el mapa.
+- La consulta del lugar se codifica en la URL; solo se permiten los dominios de los dos proveedores.
 
-- **↑** recupera el último mensaje que escribiste; **↑** otra vez el anterior; **↓** avanza y al final devuelve el borrador que estabas escribiendo.
-- El botón **⧉** o **Copiar conversación** en el indicador copia el título y todos los mensajes, no solo el último.
-- El menú **☰** permite cambiar de conversación o crear otra.
+---
 
-## Conversaciones
+## Conversaciones y memoria
 
-Cada conversación se guarda en su propio archivo atómico:
+Cada conversación se guarda en un archivo JSON independiente:
 
 ```text
 ~/.local/share/julia/conversations/<id>.json
 ```
 
-El botón **☰** abre la lista de conversaciones (título, fecha y número de mensajes) y permite crear una nueva. Al arrancar se recupera la más reciente. El modelo genera un título breve tras el primer intercambio; mientras responde se usa un título provisional y, si falla, se conserva el provisional. El historial antiguo de `chat/history.json` y los segmentos `.mv2` se migran sin borrar datos.
+El archivo contiene `version`, `id`, `title`, `created`, `updated` y `messages`. Cada mensaje tiene `id`, `role` (`user`, `assistant`, `tool`, `error`), `text`, `timestamp` y, si procede, `tool`. La escritura es atómica: archivo temporal, `fsync`, `rename` y `fsync` del directorio. El directorio es `0700` y los archivos `0600`.
 
-## Procesamiento en CPU o GPU
+- Al arrancar se abre la conversación más reciente.
+- El modelo genera un título breve tras el primer intercambio; mientras tanto se usa un título provisional.
+- Si el modelo aún está cargando, la petición de título se difiere.
+- El historial antiguo de `chat/history.json` se migra una sola vez a una conversación «Historial anterior» sin duplicar mensajes.
+- Los lotes de inferencia también se escriben en Memvid `.mv2` para recuperación y memoria.
+- La conversación visible y el contexto enviado al modelo están separados: se envía un contexto acotado para no superar la ventana del modelo.
 
-El botón **⚙** abre la configuración de procesamiento. JULIA detecta NVIDIA con `nvidia-smi` y permite elegir:
+---
 
-- **CPU**: usa el backend AVX2 o genérico según las instrucciones del procesador.
-- **GPU NVIDIA (CUDA)**: usa `julia-backend-cuda` con todas las capas en la GPU (`JULIA_N_GPU_LAYERS=999`).
+## Proyectos y archivos
 
-Al guardar, el motor se reinicia con el backend elegido y el historial se conserva. El modo se guarda en `~/.local/share/julia/backend`. Si no hay GPU NVIDIA o falta el backend CUDA, la opción GPU aparece desactivada y se sigue usando CPU.
+Selecciona **Proyecto** o escribe «mira este proyecto». JULIA indexa hasta 200 archivos de código y texto, con un máximo de 512 KiB por archivo y 8 MiB en total. Omite carpetas ocultas, `target`, `node_modules`, `vendor`, `dist`, `build`, `venv`, `__pycache__`, `.git` y enlaces simbólicos que salgan del proyecto.
 
-El `.deb` incluye el backend CUDA y declara las dependencias de ejecución (`libcudart12`, `libcublas12`, `libcuda1`). Para compilarlo en otro equipo hacen falta el toolkit CUDA y `g++-12`:
+También puedes pedir:
 
-```bash
-sudo apt install nvidia-cuda-toolkit g++-12
-./JULIA/compilar-gpu.sh
+- «lee el archivo ruta/dentro/del/proyecto» — muestra hasta 256 KiB y 400 líneas.
+- «abre el archivo ruta con la aplicación» — abre con `xdg-open` tras confirmación.
+- «ejecuta las pruebas del proyecto» — detecta Cargo, `unittest` o npm y pide confirmación.
+
+Las rutas quedan confinadas a la carpeta seleccionada. Se rechazan rutas absolutas, `..`, enlaces que salgan del proyecto, archivos binarios y nombres habituales de credenciales (`.env`, claves privadas, almacenes de certificados).
+
+---
+
+## Herramientas deterministas
+
+Se ejecutan sin pasar por el modelo y sin descargar nada:
+
+| Herramienta | Función |
+|---|---|
+| `host.temperature` | Sensores de CPU, NVMe y zonas térmicas, con fuente y unidades |
+| `host.memory` | RAM total, disponible y en uso |
+| `host.disk` | Espacio libre y ocupado |
+| `host.cpu` | Modelo, uso aproximado y carga media |
+| `host.network` | Nombre del equipo, IPv4 local, interfaz y puerta de enlace |
+| `host.system` | Versión de Ubuntu, núcleo y arquitectura |
+| `host.datetime` | Fecha, hora y zona horaria local |
+| `fs.read` | Leer un archivo del proyecto |
+| `fs.list` | Listar una carpeta del proyecto |
+| `fs.glob` | Buscar archivos por patrón |
+| `fs.grep` | Buscar texto o regex dentro del proyecto |
+| `fs.open` | Abrir un archivo con la aplicación predeterminada |
+| `project.tests` | Ejecutar las pruebas detectadas del proyecto |
+| `help` | Mostrar el catálogo de herramientas |
+
+Las lecturas no piden confirmación. Las escrituras, borrados, comandos, descargas, apertura de archivos, acceso web y sandbox sí la piden.
+
+---
+
+## Agente y tool calling
+
+El modo agente se activa con **🛠** o con peticiones que requieren varios pasos («lista los archivos, busca los TODO y resúmelo»).
+
+1. El modelo recibe un prompt de sistema con las herramientas disponibles y un contexto reciente acotado.
+2. Debe responder con un único objeto JSON: `{"tool":"nombre","args":{...}}` o `{"final":"respuesta"}`.
+3. `agent_loop.py` valida el JSON, comprueba que la herramienta exista y que sus argumentos sean correctos.
+4. Si la acción es sensible, se muestra una confirmación con la ruta, URL o comando exacto.
+5. La herramienta se ejecuta y el resultado vuelve al modelo.
+6. El bucle se limita a 4 pasos; `task` delega una subtarea de 2 pasos sin recursión.
+
+Herramientas del agente:
+
+| Grupo | Herramientas |
+|---|---|
+| Host | `host.temperature`, `host.memory`, `host.disk`, `host.cpu`, `host.network`, `host.system`, `host.datetime` |
+| Archivos | `fs.read`, `fs.list`, `fs.glob`, `fs.grep`, `fs.write`, `fs.edit`, `fs.delete`, `fs.open` |
+| Proyecto | `project.select`, `project.tests` |
+| Ejecución | `shell.run`, `sandbox.run` |
+| Web | `web.fetch`, `web.search`, `web.download` |
+| Tareas | `todo.read`, `todo.write`, `task` |
+
+Límites:
+
+- `shell.run` no usa un shell libre: separa argumentos, prohíbe `|`, `&&`, `||`, `;`, `>`, `<`, backticks y `$(`.
+- `web.fetch` limita a 5 MiB y 20 s; `web.download` a 64 MiB y guarda en `~/Downloads` sin ejecutar.
+- `fs.write` y `fs.edit` limitan a 256 KiB.
+- `fs.grep` limita a 200 archivos y 8 MiB.
+- Las herramientas de proyecto requieren una carpeta seleccionada.
+
+---
+
+## Código y sandbox
+
+Las peticiones de programación usan un prompt específico de código: JULIA escribe funciones completas con imports y evita responder que no puede acceder al hardware. Se puede pedir una prueba en sandbox:
+
+```text
+ejecuta en el sandbox este código:
+print(6 * 7)
 ```
 
-Por defecto compila para `sm_50` (Quadro K2200/Maxwell). Para otra GPU, ajusta `JULIA_CUDA_ARCH` (por ejemplo `61`, `75` u `86`). La GPU debe tener suficiente VRAM para el modelo y el contexto; con 4 GiB y Qwen2.5 1.5B Q4 funciona.
+`sandbox.run` usa **bubblewrap** con:
 
-Medición en este equipo (Quadro K2200, 4 GiB, Qwen2.5 1.5B Q4_K_M, 64 tokens): CPU AVX2 ~82,6 s; GPU CUDA ~17,0 s. La carga del modelo fue ~2,1 s en CPU y ~1,2 s en GPU.
+- Sin red.
+- `$HOME` y `/root` ocultos.
+- Sistema de solo lectura.
+- Directorio temporal de trabajo.
+- Límites de CPU, memoria, ficheros, procesos y descriptores.
+- 10 s por defecto, 15 s como máximo.
+- 64 KiB de código y 32 KiB de salida.
+- Confirmación obligatoria antes de ejecutar.
 
-Datos y configuración: `~/.local/share/julia/` (`JULIA_HOME` permite cambiarlos). El campo `model` de `config.json` puede configurarse con otros modelos GGUF y su plantilla compatible. `ATEN_THREADS=4 julia-voz` limita los hilos de inferencia. Desinstalar el paquete no borra los datos personales.
+Ubuntu 24.04 restringe los namespaces de usuario con AppArmor. El paquete instala y carga `/etc/apparmor.d/bwrap` para permitir el sandbox sin privilegios.
 
-El modelo de lenguaje y el de voz son pequeños y pueden cometer errores, especialmente con nombres técnicos. JULIA no incluye el lector EPUB opcional; PDF y los archivos de texto compatibles siguen disponibles. No ejecuta comandos libres ni instala compiladores; la única ejecución de procesos es la prueba de proyecto confirmada. Incorporar documentación a Memvid no modifica los pesos del modelo. El paquete solo utiliza CPU y selecciona automáticamente el motor AVX2 si el procesador lo admite; en otros equipos usa un motor genérico, que puede ser considerablemente más lento.
+---
 
-## Compilar y empaquetar
+## Aprendizaje de lenguajes
 
-Hace falta el repositorio completo y las dependencias de compilación de aten-ia, Rust fijado por `memvid-agent-core/rust-toolchain.toml`, `dpkg-dev`, `binutils` y herramientas básicas de Debian. Para compilar las variantes genérica y AVX2 del motor:
+Cuando se detecta un lenguaje en un mensaje, archivo o proyecto, JULIA descarga hasta tres recursos del catálogo de aten-ia, los extrae, los fragmenta y los guarda en Memvid antes de responder.
+
+- `aprende python`, `aprende lisp`, `aprende de c++`, `/learn rust`.
+- Se reconocen Lisp, Scheme, Racket, Clojure, Haskell, Ruby, Kotlin, Swift, Scala, Lua, Perl, Elixir, Dart, Bash, SQL, Fortran, Python, Rust, JavaScript, TypeScript, C, C++, Java, Go, PHP y C#.
+- El aprendizaje explícito fuerza la descarga aunque el lenguaje ya figure como instalado.
+- Se prefieren recursos HTML/texto sobre PDF/EPUB; los PDFs se usan si no hay texto.
+- Cada recurso tiene un límite de 5 MiB y 20 s.
+- Si falla el catálogo o la descarga, se avisa y no se marca el lenguaje como aprendido.
+- La documentación aprendida queda disponible para el RAG keyword de Memvid; no se modifican los pesos del modelo.
+
+---
+
+## CPU y GPU
+
+El backend se elige al arrancar:
+
+- **CPU AVX2:** requiere `sse4_2`, `avx`, `avx2`, `fma`, `f16c` y `bmi2`. Es el más rápido en CPU.
+- **CPU genérico:** funciona en procesadores sin AVX2; puede ser mucho más lento.
+- **GPU NVIDIA CUDA:** usa `julia-backend-cuda` con todas las capas en GPU.
+
+En **⚙ Configuración** se detecta NVIDIA con `nvidia-smi` y se permite elegir CPU o GPU. El modo se guarda en `~/.local/share/julia/backend` y el motor se reinicia al cambiarlo.
+
+El backend CUDA se compila por defecto para `sm_50` (Quadro K2200/Maxwell). Para otra GPU:
 
 ```bash
+JULIA_CUDA_ARCH=75 ./JULIA/compilar-gpu.sh
+```
+
+La GPU necesita VRAM suficiente para el modelo y el contexto. Si no hay GPU, driver o backend CUDA, JULIA usa CPU.
+
+---
+
+## Datos y configuración
+
+```text
+~/.local/share/julia/
+├── config.json                 configuración de aten-ia
+├── backend                     cpu o cuda
+├── map_provider                osm o google
+├── conversations/              un JSON por conversación (0700/0600)
+├── chat/                       lista de tareas y datos auxiliares
+├── memory/
+│   ├── core.mv2                memoria principal
+│   ├── conversations/          segmentos .mv2 de inferencia
+│   ├── knowledge/              documentos aprendidos
+│   ├── knowledge_index.jsonl   índice keyword
+│   ├── languages_catalog.json  catálogo de lenguajes
+│   └── manifest.json           manifiesto de segmentos
+├── models/                     modelo GGUF y modelo Vosk
+├── python/                     dependencias Python locales (Vosk)
+└── indicator.lock              bloqueo de instancia única
+```
+
+- `JULIA_HOME` cambia la carpeta de datos.
+- `JULIA_BACKEND` fuerza un binario de backend concreto.
+- `JULIA_CPU_BACKEND`, `JULIA_CUDA_BACKEND`, `JULIA_VOSK_LIB` y `JULIA_VOSK_MODEL` permiten rutas alternativas.
+- `JULIA_N_GPU_LAYERS` ajusta las capas enviadas a GPU; el lanzador usa `999` para CUDA.
+- `ATEN_THREADS` limita los hilos de inferencia.
+- El modelo y la configuración se pueden editar en `config.json`; JULIA no borra datos al desinstalar.
+
+---
+
+## Estructura del repositorio
+
+```text
+julia/
+├── README.md                     este documento
+├── LICENSE                       Apache-2.0
+├── .github/workflows/build.yml   CI: pruebas, .deb, artefactos y release
+├── rust-toolchain.toml           Rust 1.100.0
+├── JULIA/
+│   ├── Cargo.toml                crate julia-backend
+│   ├── Cargo.lock
+│   ├── src/main.rs               backend JSON (chat, code, title, plan, file, project, learn)
+│   ├── julia.py                  interfaz GTK, indicador, voz, conversaciones
+│   ├── system_tools.py           herramientas, validación, confirmaciones, sandbox
+│   ├── agent_loop.py             planificador JSON y bucle de herramientas
+│   ├── conversation_store.py     almacenamiento atómico por conversación
+│   ├── voz.py                    enlace ctypes con Vosk
+│   ├── tests/                    pruebas unitarias e integración
+│   ├── compilar-portable.sh      backends CPU generic y AVX2
+│   ├── compilar-gpu.sh           backend CUDA
+│   ├── crear-deb.sh              empaquetado .deb
+│   ├── preparar-voz.sh           descarga Vosk y el modelo español
+│   ├── descargar-modelo.sh       descarga el GGUF de Qwen
+│   ├── iniciar.sh                arranque en desarrollo
+│   ├── instalar.sh               lanzador de escritorio en desarrollo
+│   ├── bwrap.apparmor            perfil AppArmor para bubblewrap
+│   └── recopilar-licencias.py    avisos de licencias del paquete
+└── memvid-agent-core/
+    ├── Cargo.toml                crate aten-ia / memvid_agent_core
+    ├── build.rs                  detección de llama.cpp, CUDA y libs precompiladas
+    ├── src/                      motor, memoria, catálogo, extracción, API
+    ├── tests/                    pruebas del núcleo
+    └── llama-cpp-turboquant/     llama.cpp con TurboQuant
+```
+
+En el monorepo de desarrollo de `aten-ia`, `JULIA/` y `memvid-agent-core/` son hermanos. En este repositorio se publican juntos para que GitHub Actions pueda compilar sin dependencias externas.
+
+---
+
+## Módulos y funciones
+
+### `JULIA/julia.py`
+
+| Elemento | Función |
+|---|---|
+| `cuda_backend()` | Localiza el backend CUDA por variable de entorno o ruta instalada |
+| `cpu_backend()` | Elige AVX2 o genérico según `/proc/cpuinfo` |
+| `nvidia_info()` | Consulta nombre, VRAM, driver y compute capability con `nvidia-smi` |
+| `read_backend_mode()` / `write_backend_mode()` | Leer y guardar `cpu`/`cuda` de forma atómica |
+| `choose_backend()` | Resuelve el backend efectivo al arrancar |
+| `theme_css()` / `is_dark_theme()` | Tema claro/oscuro según GNOME |
+| `split_code()` | Separa prosa y bloques de código para renderizarlos |
+| `navigate_history()` | Lógica de `↑`/`↓` conservando el borrador |
+| `conversation_text()` | Genera el texto completo para copiar la conversación |
+| `process_is_julia()` | Evita señalar un PID reutilizado por otro proceso |
+| `map_url()` / `google_map_html()` | URLs y HTML del proveedor de mapas |
+| `read_map_provider()` / `write_map_provider()` | Preferencia OpenStreetMap o Google Maps |
+| `webkit_module()` | Carga perezosa de WebKit2GTK 4.1/4.0 |
+| `indicator()` | Crea el AppIndicator de Ayatana |
+| `class Julia` | Ventana, indicador, backend, conversaciones, voz, herramientas y agente |
+| `Julia.start_backend()` | Lanza el backend y lee sus eventos JSON |
+| `Julia.handle()` | Procesa `ready`, `status`, `download`, `answer`, `error`, `title`, `plan`, `done` |
+| `Julia.submit_text()` | Enruta cada mensaje a herramienta, código, agente o chat |
+| `Julia._request_*()` | Confirmaciones y ejecución de abrir, sandbox, pruebas y proyecto |
+| `Julia.copy_conversation()` | Copia el historial completo al portapapeles |
+| `Julia._show_map()` / `_hide_map()` | Muestra o cierra el panel WebKit |
+| `Julia.toggle_voice()` / `transcribe()` | Captura y transcripción local con Vosk |
+
+### `JULIA/system_tools.py`
+
+| Elemento | Función |
+|---|---|
+| `ToolResult` | Resultado uniforme: nombre, título, texto y `ok` |
+| `identify()` | Enrutado determinista tolerante a errores de escritura |
+| `host_query()` / `host_tools()` | Varias consultas de host en un mensaje |
+| `temperatures()` | Sensores térmicos y zonas |
+| `memory()`, `disk()`, `cpu()`, `system()`, `network()`, `datetime_info()` | Lecturas del equipo |
+| `project_file_request()` | Extrae una petición explícita de lectura |
+| `open_request()` | Extrae una petición explícita de apertura |
+| `map_request()` | Extrae un lugar de «enséñame/muéstrame/mapa/dónde/cómo llegar» |
+| `read_project_file()`, `list_project()`, `glob_project()`, `grep_project()` | Lectura y búsqueda confinadas |
+| `write_project_file()`, `edit_project_file()`, `delete_project_file()` | Escritura atómica y borrado |
+| `open_project_path()` | Abre con `xdg-open` |
+| `preview()` | Texto de confirmación con diff, ruta, URL o comando |
+| `project_test_command()`, `run_project_tests()` | Detecta y ejecuta pruebas del proyecto |
+| `run_command()` | Ejecuta un argv sin shell, con timeout y límites |
+| `sandbox_request()`, `sandbox_supported()`, `sandbox_run()` | Sandbox bubblewrap |
+| `_http_get()`, `fetch_url()`, `download_url()`, `search_web()` | Web con límites |
+| `todo_read()`, `todo_write()` | Lista de tareas persistente |
+| `tools_for()`, `execute()`, `run()` | Catálogo y despacho de herramientas |
+
+### `JULIA/agent_loop.py`
+
+| Elemento | Función |
+|---|---|
+| `parse_action()` | Extrae y valida el JSON del modelo |
+| `system_prompt()` | Prompt con herramientas y reglas |
+| `user_prompt()` | Petición, contexto y resultados anteriores |
+| `run()` | Bucle acotado planificar → validar → confirmar → ejecutar → responder |
+| `MAX_STEPS` | Límite de 4 pasos |
+
+### `JULIA/conversation_store.py`
+
+| Elemento | Función |
+|---|---|
+| `ConversationStore` | Carga, crea, selecciona y guarda conversaciones |
+| `new()`, `select()`, `list()` | Gestión de conversaciones |
+| `append()` | Añade un mensaje y guarda de forma atómica |
+| `set_title()` | Limpia y guarda el título |
+| `import_legacy()` | Migra historial antiguo sin duplicados |
+| `_save()` | Temporal + `fsync` + `rename` + `fsync` del directorio |
+
+### `JULIA/voz.py`
+
+| Elemento | Función |
+|---|---|
+| `Recognizer` | Carga `libvosk.so` y el modelo español |
+| `accept()` | Transcribe un bloque de audio |
+| `final()` | Obtiene el resultado final |
+| `close()` | Libera modelo y recognizer |
+
+### `JULIA/src/main.rs`
+
+Acciones del protocolo JSON por stdin/stdout:
+
+| Acción | Función |
+|---|---|
+| `chat` | Conversación con historial y RAG |
+| `code` | Prompt específico de programación |
+| `title` | Título breve de conversación |
+| `plan` | Planificador JSON para el agente |
+| `file` | Ingesta e indexación de un archivo |
+| `project` | Indexación de una carpeta |
+| `learn` | Aprendizaje de documentación de un lenguaje |
+| `quit` | Cierre ordenado |
+
+Funciones principales:
+
+- `languages(text, filename)` — detecta lenguajes en texto o extensión.
+- `explicit_language(text)` — reconoce «aprende X» y variantes.
+- `learn(...)` — descarga, indexa y confirma el aprendizaje.
+- `project_files(root)` — recorre un proyecto con límites y exclusiones.
+- `legacy_history(data_dir)` — recupera el historial antiguo de Memvid.
+- `event(value)` / `usage(result)` — emite eventos JSON y métricas de tokens.
+
+### `memvid-agent-core`
+
+| Módulo | Función |
+|---|---|
+| `agent.rs` | Chat con historial, `record_exchange`, `complete_with_system` |
+| `generation.rs` | Generación, RAG, tokens reales, tok/s y contexto |
+| `languages_catalog.rs` | Catálogo de lenguajes y descarga de recursos |
+| `extractor.rs` | Extracción PDF/EPUB tolerante a pánicos |
+| `memvid/writer.rs` | Segmentos `.mv2` atómicos y manifiesto |
+| `models.rs` | Descarga del GGUF con progreso y timeout |
+| `api.rs` | API HTTP compatible con OpenAI |
+| `session.rs`, `retrieval.rs` | Sesión y recuperación keyword |
+
+---
+
+## Seguridad y límites
+
+- Las lecturas de bajo riesgo no piden confirmación; las acciones que modifican el sistema sí.
+- Las rutas de proyecto se resuelven con `resolve(strict=True)` y se comprueban contra la raíz seleccionada.
+- No se leen `.env`, claves privadas ni almacenes de certificados desde el chat.
+- `shell.run` no usa `sh -c`; recibe un argv separado y bloquea metacaracteres de shell.
+- Las descargas no se ejecutan y se guardan en `~/Downloads` con nombre saneado.
+- El panel de mapas solo carga URLs construidas para OpenStreetMap o Google Maps; el lugar se codifica y no se acepta HTML del modelo.
+- El sandbox no tiene red, oculta `$HOME`, usa sistema de solo lectura y aplica límites de recursos.
+- Las conversaciones se guardan con permisos `0600` en un directorio `0700`.
+- No se envían conversaciones ni audio a servicios externos; solo se descargan modelos y documentación.
+- Las operaciones privilegiadas y la instalación de paquetes no forman parte del flujo actual.
+
+---
+
+## Compilación
+
+Desde la raíz del repositorio:
+
+```bash
+# Backends CPU generic y AVX2
 ./JULIA/compilar-portable.sh
-```
 
-El empaquetador necesita libvosk 0.3.45 para amd64 y el modelo español 0.42 ya descargados. Durante el desarrollo se pueden preparar con `./JULIA/preparar-voz.sh`. Se pueden indicar otras rutas de los mismos artefactos con `JULIA_VOSK_LIB` y `JULIA_VOSK_MODEL`. Ejecuta:
+# Backend CUDA (opcional, requiere nvcc y g++-12)
+./JULIA/compilar-gpu.sh
 
-```bash
+# Vosk y modelo de voz para desarrollo
+./JULIA/preparar-voz.sh
+
+# Paquete .deb
 ./JULIA/crear-deb.sh
 ```
 
-Genera `JULIA/dist/julia-voz_0.1.0_amd64.deb` y su SHA-256. `JULIA_BACKEND_GENERIC`, `JULIA_BACKEND_AVX2` y `JULIA_DEB_OUTPUT` permiten cambiar los binarios y el destino del paquete. El modelo de voz se distribuye bajo Apache 2.0; la documentación y atribuciones se incluyen en el paquete. El modelo de lenguaje se descarga por separado durante el primer inicio.
+Los backends se generan en `JULIA/.build/` y el paquete en `JULIA/dist/`.
 
-## Verificación
+Variables útiles:
 
-Las pruebas comprueban la cola durante la carga, la activación del selector de proyecto, la detección de C/Python, la exclusión de archivos no deseados, la lectura confinada de archivos del proyecto, la tolerancia a errores de escritura y la herramienta de red con un `/proc` y `/sys` simulados. El bucle de agente se prueba con planes simulados: herramienta y respuesta final, JSON inválido con reparación, herramienta desconocida, confirmación denegada, cancelación y selección de proyecto. También se prueban las operaciones de archivo, el ejecutor de comandos, las tareas y la descarga web con un servidor local. Se cubren además el tema oscuro, los bloques de código, el progreso/cancelación de la descarga y el reinicio del motor. Una prueba de integración con un servidor local comprueba descarga de documentación, indexación y persistencia `.mv2`. La prueba de escritorio con AT-SPI abre el chat, ejecuta una herramienta, envía un mensaje y recupera el historial tras reiniciar. También se ha probado Vosk con audio sintético en español. La experiencia real depende del micrófono, de Speech Dispatcher y de que GNOME muestre los indicadores; es necesario probar esos elementos en el equipo de destino.
+| Variable | Efecto |
+|---|---|
+| `JULIA_BUILD_JOBS` | Paralelismo de CMake/Cargo (por defecto 4) |
+| `JULIA_CUDA_ARCH` | Arquitectura CUDA (por defecto `50`) |
+| `JULIA_CUDA_HOST_CXX` | Compilador host de CUDA (por defecto `/usr/bin/g++-12`) |
+| `JULIA_BACKEND_GENERIC`, `JULIA_BACKEND_AVX2`, `JULIA_BACKEND_CUDA` | Rutas de backends precompilados |
+| `JULIA_VOSK_LIB`, `JULIA_VOSK_MODEL` | Rutas de Vosk y su modelo |
+| `JULIA_DEB_OUTPUT` | Carpeta de salida del `.deb` |
+| `JULIA_HOME` | Carpeta de datos para `preparar-voz.sh` y `crear-deb.sh` |
+
+Para arrancar en desarrollo sin empaquetar:
+
+```bash
+./JULIA/iniciar.sh
+```
+
+Compila el backend debug si hace falta y ejecuta la interfaz con el backend local.
+
+---
+
+## Empaquetado `.deb`
+
+`JULIA/crear-deb.sh`:
+
+1. Comprueba que existen los backends, `libvosk.so` y el modelo de voz.
+2. Copia los backends, los módulos Python, Vosk y el modelo a `/usr/lib/julia` y `/usr/share/julia`.
+3. Instala el lanzador `/usr/bin/julia-voz`, el `.desktop`, el perfil AppArmor y la documentación.
+4. Calcula dependencias con `dpkg-shlibdeps`.
+5. Genera el control, los `md5sums` y el `.deb`.
+6. Escribe el SHA-256 junto al paquete.
+
+El paquete es `julia-voz_<versión>_amd64.deb`. Las dependencias CUDA (`libcuda1`, `libcublas12`, `libcudart12`) son **recommends**, no dependencias obligatorias: el paquete se puede instalar en equipos sin NVIDIA y usar CPU.
+
+---
+
+## Integración continua
+
+El workflow `.github/workflows/build.yml` se ejecuta en `ubuntu-24.04`:
+
+- En cada `push` a `main` y en `pull_request`: instala dependencias, compila los backends CPU, ejecuta pruebas y genera el `.deb`.
+- En tags `v*`: además publica el `.deb` y su `.sha256` como release de GitHub.
+- En `workflow_dispatch`: permite solicitar el backend CUDA con la opción `cuda`.
+- En tags intenta compilar CUDA de forma opcional; si falla, el paquete CPU sigue siendo válido.
+
+Artefactos:
+
+- `JULIA/dist/julia-voz_<versión>_amd64.deb`
+- `JULIA/dist/julia-voz_<versión>_amd64.deb.sha256`
+
+Para publicar una versión:
+
+```bash
+git tag v0.1.0
+git push origin v0.1.0
+```
+
+El runner no tiene GPU, pero puede compilar CUDA si el toolkit está disponible; la ejecución real de CUDA se prueba en el equipo con NVIDIA.
+
+---
+
+## Pruebas
+
+Desde `JULIA/`:
+
+```bash
+python3 -m unittest discover -s tests
+cargo test --locked --manifest-path Cargo.toml
+```
+
+Desde `memvid-agent-core/`:
+
+```bash
+cargo test --locked -- --test-threads=1
+```
+
+Cobertura principal:
+
+- Enrutado determinista, errores de escritura y consultas múltiples.
+- Temperatura, memoria, disco, CPU, red, sistema y hora con `/proc` y `/sys` simulados.
+- Herramientas de archivo, shell, web, tareas, proyecto y sandbox.
+- Confirmaciones, cancelación, límites y rutas fuera del proyecto.
+- Conversaciones, títulos, migración, `↑`/`↓` y copia completa.
+- Detección de lenguajes, aprendizaje y exclusión de archivos.
+- Tema claro/oscuro, flujo de chat, descarga/cancelación y reinicio del motor.
+- Backend Rust: detección de lenguajes, exclusión de proyectos y acciones del protocolo.
+- Integración con servidor local para descarga, indexación y persistencia `.mv2`.
+
+Las pruebas que requieren GNOME, micrófono o modelo real se omiten automáticamente cuando no están disponibles.
+
+---
+
+## Solución de problemas
+
+### El modelo no termina de cargar
+
+- Comprueba la conexión y el espacio libre.
+- La barra muestra el progreso; usa **Cancelar tarea** o **Reintentar motor**.
+- Si el modelo está corrupto, borra el `.part` y vuelve a intentarlo.
+- Revisa `~/.local/share/julia/config.json` y la ruta del modelo.
+
+### No aparece el icono
+
+- Activa la extensión **Ubuntu AppIndicators** en GNOME.
+- Comprueba que `libayatana-appindicator3-1` está instalado.
+- Ejecuta `julia-voz` desde una terminal para ver errores.
+
+### No hay voz
+
+- Comprueba el micrófono con `pactl list short sources`.
+- Verifica que existen `libvosk.so` y el modelo Vosk.
+- Instala `speech-dispatcher` y `speech-dispatcher-espeak-ng` para la salida hablada.
+
+### El sandbox no funciona
+
+- Instala `bubblewrap` y `apparmor`.
+- Comprueba que `/etc/apparmor.d/bwrap` existe y está cargado.
+- En Ubuntu 24.04, el perfil es necesario para permitir namespaces de usuario.
+
+### El backend CUDA falla
+
+- Comprueba `nvidia-smi` y el driver.
+- Verifica que `julia-backend-cuda` existe y que las bibliotecas CUDA están instaladas.
+- Cambia a CPU en **⚙ Configuración**.
+- Recompila con la arquitectura correcta: `JULIA_CUDA_ARCH=75 ./JULIA/compilar-gpu.sh`.
+
+### El mapa no aparece
+
+- Comprueba que `gir1.2-webkit2-4.1` está instalado.
+- El panel muestra un aviso si WebKit no se puede cargar.
+- Google Maps necesita salida a Internet; OpenStreetMap también.
+- Si un proveedor falla, cambia al otro en **⚙ Configuración → Mapas**.
+
+### El paquete no instala en un equipo sin NVIDIA
+
+- La versión actual declara CUDA como recommends, no como dependencia.
+- Si una versión antigua exigía `libcuda1`, instala la nueva o usa `apt install --no-install-recommends`.
+
+### El historial no aparece
+
+- Comprueba `~/.local/share/julia/conversations/`.
+- Si un archivo está corrupto, JULIA lo omite; conserva una copia antes de editar.
+- La migración antigua se ejecuta una sola vez y no borra datos.
+
+---
+
+## Limitaciones y siguientes pasos
+
+- La búsqueda es keyword, no semántica; puede no recuperar todos los fragmentos relevantes.
+- El modelo de 1,5B puede equivocarse al elegir herramientas; las rutas deterministas son preferibles para consultas claras.
+- La integración del indicador depende de AppIndicator y de la extensión de GNOME; Wayland/GNOME 50 requiere validación específica.
+- El sandbox actual ejecuta Python; otros lenguajes quedan pendientes.
+- La instalación de paquetes y las operaciones privilegiadas no están implementadas.
+- La búsqueda web depende de DuckDuckGo y puede ser bloqueada.
+- La calidad de la voz depende del micrófono y del modelo Vosk; no se envía audio a la nube.
+- Los mapas se cargan desde OpenStreetMap o Google Maps; ambos requieren Internet y pueden mostrar avisos de cookies o de uso.
+- El paquete está probado en Ubuntu 24.04 amd64; falta una prueba limpia en Ubuntu 26.04.
+
+Siguientes pasos previstos:
+
+1. Exportar/importar conversaciones y borrar/renombrar desde la interfaz.
+2. Herramientas `url.open`, `app.open`, portapapeles y notificaciones.
+3. Sandbox para Node/Bash y transferencia explícita de archivos.
+4. Instalación de paquetes con confirmación reforzada.
+5. Tool calling nativo con gramática JSON y modelos mayores.
+6. Pruebas en Ubuntu 26.04 y GNOME 50/Wayland.
+
+---
+
+## Licencia
+
+JULIA se distribuye bajo **Apache-2.0**. Consulta `LICENSE` y los avisos de terceros incluidos en el paquete (`/usr/share/doc/julia-voz/`).
+
+- aten-ia, llama.cpp TurboQuant y memvid-core mantienen sus licencias.
+- Vosk y el modelo `vosk-model-small-es-0.42` son Apache-2.0.
+- El modelo de lenguaje se descarga por separado y conserva su propia licencia.
