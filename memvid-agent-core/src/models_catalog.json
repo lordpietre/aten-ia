@@ -147,7 +147,7 @@
     "size_mb": 3894,
     "n_ctx_recommended": 8192,
     "sha256": "92da6238854f2fa902d8b2ad79d548536af1d3ab06821f323bd5bbcea2013276",
-    "chat_template": "auto"
+    "chat_template": "manual:deepseek"
   },
   {
     "id": "qwen2.5-coder-7b",
@@ -187,7 +187,7 @@
     "size_mb": 3892,
     "n_ctx_recommended": 8192,
     "sha256": "0701500c591c2c1b910516658e58044cdfa07b2e8b5a2e3b6808d983441daf1a",
-    "chat_template": "auto"
+    "chat_template": "manual:llama2"
   },
   {
     "id": "phi4-14b",

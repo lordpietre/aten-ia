@@ -7,7 +7,9 @@ pub enum ChatTemplate {
     Auto,
     ChatML,
     Llama3,
+    Llama2,
     Mistral,
+    DeepSeek,
     Raw,
 }
 
@@ -23,7 +25,9 @@ impl ChatTemplate {
             "auto" => ChatTemplate::Auto,
             "chatml" => ChatTemplate::ChatML,
             "llama3" => ChatTemplate::Llama3,
+            "llama2" => ChatTemplate::Llama2,
             "mistral" => ChatTemplate::Mistral,
+            "deepseek" => ChatTemplate::DeepSeek,
             _ => ChatTemplate::Raw,
         }
     }
@@ -33,7 +37,9 @@ impl ChatTemplate {
             ChatTemplate::Auto => "auto",
             ChatTemplate::ChatML => "chatml",
             ChatTemplate::Llama3 => "llama3",
+            ChatTemplate::Llama2 => "llama2",
             ChatTemplate::Mistral => "mistral",
+            ChatTemplate::DeepSeek => "deepseek",
             ChatTemplate::Raw => "raw",
         }
     }
@@ -80,7 +86,9 @@ impl PromptBuilder {
             ChatTemplate::Auto => panic!("Use build_for_model for the GGUF chat template"),
             ChatTemplate::ChatML => self.build_chatml(messages, user_input, rag_context),
             ChatTemplate::Llama3 => self.build_llama3(messages, user_input, rag_context),
+            ChatTemplate::Llama2 => self.build_llama2(messages, user_input, rag_context),
             ChatTemplate::Mistral => self.build_mistral(messages, user_input, rag_context),
+            ChatTemplate::DeepSeek => self.build_deepseek(messages, user_input, rag_context),
             ChatTemplate::Raw => self.build_raw(messages, user_input, rag_context),
         }
     }
@@ -251,6 +259,102 @@ impl PromptBuilder {
         prompt
     }
 
+    fn build_llama2(
+        &self,
+        messages: &[Message],
+        user_input: &str,
+        rag_context: &[String],
+    ) -> String {
+        let mut prompt = String::from("<s>");
+        let system = self.system_content(rag_context);
+        let system_prefix = if system.is_empty() {
+            String::new()
+        } else {
+            format!("<<SYS>>\n{}\n<</SYS>>\n\n", system)
+        };
+        let mut first_user = true;
+        for msg in messages {
+            match msg.role {
+                crate::types::MessageRole::User => {
+                    if first_user {
+                        prompt
+                            .push_str(&format!("[INST] {}{} [/INST]", system_prefix, msg.content));
+                        first_user = false;
+                    } else {
+                        prompt.push_str(&format!("<s>[INST] {} [/INST]", msg.content));
+                    }
+                }
+                crate::types::MessageRole::Assistant => {
+                    prompt.push_str(&format!(" {} </s>", msg.content));
+                }
+                crate::types::MessageRole::System | crate::types::MessageRole::Tool => {}
+            }
+        }
+        if !user_input.is_empty()
+            && !messages
+                .last()
+                .is_some_and(|m| m.role == MessageRole::User && m.content == user_input)
+        {
+            if first_user {
+                prompt.push_str(&format!("[INST] {}{} [/INST]", system_prefix, user_input));
+            } else {
+                prompt.push_str(&format!("<s>[INST] {} [/INST]", user_input));
+            }
+        }
+        prompt
+    }
+
+    fn build_deepseek(
+        &self,
+        messages: &[Message],
+        user_input: &str,
+        rag_context: &[String],
+    ) -> String {
+        let mut prompt = String::new();
+        let system = self.system_content(rag_context);
+        let system_prefix = if system.is_empty() {
+            String::new()
+        } else {
+            format!("{}\n\n", system)
+        };
+        let mut first_user = true;
+        for msg in messages {
+            match msg.role {
+                crate::types::MessageRole::User => {
+                    if first_user {
+                        prompt.push_str(&format!(
+                            "### Instruction:\n{}{}\n",
+                            system_prefix, msg.content
+                        ));
+                        first_user = false;
+                    } else {
+                        prompt.push_str(&format!("### Instruction:\n{}\n", msg.content));
+                    }
+                }
+                crate::types::MessageRole::Assistant => {
+                    prompt.push_str(&format!("### Response:\n{}\n\n", msg.content));
+                }
+                crate::types::MessageRole::System | crate::types::MessageRole::Tool => {}
+            }
+        }
+        if !user_input.is_empty()
+            && !messages
+                .last()
+                .is_some_and(|m| m.role == MessageRole::User && m.content == user_input)
+        {
+            if first_user {
+                prompt.push_str(&format!(
+                    "### Instruction:\n{}{}\n",
+                    system_prefix, user_input
+                ));
+            } else {
+                prompt.push_str(&format!("### Instruction:\n{}\n", user_input));
+            }
+        }
+        prompt.push_str("### Response:\n");
+        prompt
+    }
+
     fn build_raw(
         &self,
         _messages: &[Message],
@@ -327,6 +431,40 @@ mod tests {
     }
 
     #[test]
+    fn llama2_template() {
+        let builder = PromptBuilder::new(ChatTemplate::Llama2);
+        let result = builder.build(&[], "hello", &[]);
+        assert!(result.starts_with("<s>[INST] <<SYS>>"));
+        assert!(result.contains("hello"));
+        assert!(result.ends_with("[/INST]"));
+        let messages = vec![
+            msg(MessageRole::User, "hi"),
+            msg(MessageRole::Assistant, "hello there"),
+        ];
+        let result = builder.build(&messages, "how are you?", &[]);
+        assert!(result.contains("hi [/INST]"));
+        assert!(result.contains("hello there </s>"));
+        assert!(result.contains("<s>[INST] how are you? [/INST]"));
+    }
+
+    #[test]
+    fn deepseek_template() {
+        let builder = PromptBuilder::new(ChatTemplate::DeepSeek);
+        let result = builder.build(&[], "hello", &[]);
+        assert!(result.starts_with("### Instruction:\n"));
+        assert!(result.ends_with("### Response:\n"));
+        assert!(result.contains("hello"));
+        let messages = vec![
+            msg(MessageRole::User, "hi"),
+            msg(MessageRole::Assistant, "hello there"),
+        ];
+        let result = builder.build(&messages, "how are you?", &[]);
+        assert!(result.contains("hi\n"));
+        assert!(result.contains("### Response:\nhello there\n"));
+        assert!(result.contains("### Instruction:\nhow are you?\n"));
+    }
+
+    #[test]
     fn mistral_template() {
         let builder = PromptBuilder::new(ChatTemplate::Mistral);
         let result = builder.build(&[], "hello", &[]);
@@ -375,7 +513,17 @@ mod tests {
         assert_eq!(ChatTemplate::from_str("chatml"), ChatTemplate::ChatML);
         assert_eq!(ChatTemplate::from_str("CHATML"), ChatTemplate::ChatML);
         assert_eq!(ChatTemplate::from_str("llama3"), ChatTemplate::Llama3);
+        assert_eq!(ChatTemplate::from_str("llama2"), ChatTemplate::Llama2);
         assert_eq!(ChatTemplate::from_str("mistral"), ChatTemplate::Mistral);
+        assert_eq!(ChatTemplate::from_str("deepseek"), ChatTemplate::DeepSeek);
+        assert_eq!(
+            ChatTemplate::from_str("manual:llama2"),
+            ChatTemplate::Llama2
+        );
+        assert_eq!(
+            ChatTemplate::from_str("manual:deepseek"),
+            ChatTemplate::DeepSeek
+        );
         assert_eq!(ChatTemplate::from_str("unknown"), ChatTemplate::Raw);
     }
 

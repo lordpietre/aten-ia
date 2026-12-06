@@ -138,7 +138,7 @@ mod tests {
             assert!(!entry.description.is_empty());
             assert!(entry.size_mb > 0);
             assert!(entry.n_ctx_recommended > 0);
-            assert_eq!(entry.chat_template, "auto");
+            assert!(entry.chat_template == "auto" || entry.chat_template.starts_with("manual:"));
             let checksum = entry
                 .sha256
                 .as_deref()

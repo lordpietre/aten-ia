@@ -115,7 +115,7 @@ def config_for(temp, model, args):
         "developer_prompt": SYSTEM,
         "model": {
             "path": str(model), "name": model.name, "n_ctx": args.context,
-            "n_gpu_layers": args.gpu_layers, "chat_template": "auto",
+            "n_gpu_layers": args.gpu_layers, "chat_template": args.template,
             "kv_type_k": args.kv_k, "kv_type_v": args.kv_v,
             "download_url": None, "sha256": None,
         },
@@ -159,7 +159,10 @@ def step(backend, payload, expected, timeout, requested_max=None):
     if not result["ok"]:
         raise RuntimeError(f"Evento {expected} vacío para {payload.get('action')}")
     if not result["utf8_ok"]:
-        raise RuntimeError(f"U+FFFD en la respuesta de {payload.get('action')}")
+        raise RuntimeError(
+            f"U+FFFD en la respuesta de {payload.get('action')}: "
+            f"{text[-120:]!r}"
+        )
     if not result["markers_ok"]:
         raise RuntimeError(
             f"Marcadores visibles en {payload.get('action')}: "
@@ -308,6 +311,7 @@ def main():
     parser.add_argument("--threads", type=int, default=4)
     parser.add_argument("--batch", type=int, default=512)
     parser.add_argument("--gpu-layers", type=int, default=0)
+    parser.add_argument("--template", default="auto")
     parser.add_argument("--kv-k", default="f16")
     parser.add_argument("--kv-v", default="f16")
     parser.add_argument("--timeout", type=float, default=240)

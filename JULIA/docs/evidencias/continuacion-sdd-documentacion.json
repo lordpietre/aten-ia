@@ -1,5 +1,5 @@
 {
-  "created_at": "2026-12-06T20:54:55.663591+00:00",
+  "created_at": "2026-12-06T21:27:25.042162+00:00",
   "platform": "Linux-6.8.0-151-generic-x86_64-with-glibc2.39",
   "status": "passed",
   "checks": [
@@ -31,7 +31,7 @@
     {
       "name": "evidence_hashes",
       "passed": true,
-      "output": "  ok    7 logs íntegros, 21 modelos validados, 21 licencias contrastadas, 17 evidencias T3, 55 archivos de evidencia y 27 fuentes con hash; 10 casos de integración y 9 fallos inyectados rechazados; smoke de Gemma 3 coherente\n"
+      "output": "  ok    7 logs íntegros, 21 modelos validados, 21 licencias contrastadas, 18 evidencias T3, 57 archivos de evidencia y 27 fuentes con hash; 10 casos de integración y 9 fallos inyectados rechazados; smoke de Gemma 3 coherente\n"
     },
     {
       "name": "packaging_syntax_and_diff",
@@ -43,14 +43,14 @@
   "source_sha256": {
     "SDD.md": "35c79bbd14d0adbe8b3ff41cc46fee914efa2166ab78cddd27ba03413f6b9eae",
     "JULIA/README.md": "e7caf971a348a6394ed93304645f45efc134f76112635741b7d75b809fcb9194",
-    "JULIA/docs/SDD-COMPATIBILIDAD-Y-BENCHMARK.md": "cc9409fb3b95837f5ac3265797b764ecc03c16c9694b04927e40f1acfb42b148",
-    "JULIA/docs/PLAN-PRUEBAS-Y-TRAZABILIDAD.md": "4fe82be4c44d115e150c14b616dccc46d4bcfe9376128ccedab174a37b05bf02",
+    "JULIA/docs/SDD-COMPATIBILIDAD-Y-BENCHMARK.md": "20d7848e1ec6c02ea1de09f760d62f0ddd0f2b02351ea1c35650199d88a736ff",
+    "JULIA/docs/PLAN-PRUEBAS-Y-TRAZABILIDAD.md": "3d75902f1b00d7fd968ec6a7c669a2edeb7d32f378af5979c7fdd4badc796a71",
     "scripts/ci/check_docs.py": "b35b0a1818f9dba93be2c36bcfc1d6233b95fc1988febbe18082031c49f76c5e",
-    "scripts/ci/check_sdd.py": "98d66b69759bb87ba1896929e8bc1ec7dd7028ac0ce390888672af5c7d2daf82",
+    "scripts/ci/check_sdd.py": "ab5c4a326a56eb2fc69ffc8499a2fd95b3950e13557bf82f0e85627051ade213",
     "scripts/ci/check_deb_sdd.py": "c34bd8d2338a6fd49c6f05276d54ac4f7a064e3ee8de2b449bb5da83daa747db",
     "scripts/ci/check_catalog_hf.py": "57a6be8437ea79e1f0428a2425ef939f8df7f3a0802572865067230e892347b9",
     "scripts/ci/download_catalog_model.py": "28e11181c1099f354cc8497c20eab550b0f9a2aff46d2e94ef733b0aa3bfda5f",
-    "scripts/ci/run_model_smoke.py": "bb4b2e4c7627d623d719df82a306ad5f2796f45e72450e893fe53d6d28c43129",
+    "scripts/ci/run_model_smoke.py": "cc100e5a63de18453805fa99c8a0e28013d943aa61391cb1a686b47890418808",
     "scripts/ci/record_julia_evidence.py": "7464c3766f94e811322c61ef262fc04937484f9768fbe1651e36a12833a4e4d8",
     "scripts/ci/check-docs.sh": "b5bb8fbff6611ac9f913cb09a36bafd201b4a6b0970c46fa950cc516bc878901",
     "JULIA/crear-deb.sh": "4dbfba449d647c9073bd8c78f0fcc4d141f059ea945050427984cd67a9926102"

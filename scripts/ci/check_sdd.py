@@ -38,8 +38,10 @@ def validate_catalog(catalog, plan):
         context = entry.get("n_ctx_recommended")
         if not isinstance(context, int) or not 128 <= context <= 1048576:
             raise ValueError(f"n_ctx_recommended inválido en {model_id}")
-        if entry["chat_template"] != "auto":
-            raise ValueError(f"chat_template distinto de auto en {model_id}")
+        if entry["chat_template"] != "auto" and not entry["chat_template"].startswith(
+            "manual:"
+        ):
+            raise ValueError(f"chat_template no válido en {model_id}")
         if not entry["url"].startswith("https://huggingface.co/"):
             raise ValueError(f"Proveedor no admitido en {model_id}")
         if not REVISION_RE.search(entry["url"]):

@@ -104,23 +104,27 @@ de licencia, solo que la API no la expone.
 | `llama-3.2-1b` | `1d0e9419ec4e` | T3 CPU automatizado; hash exacto; repite el primer turno en el smoke | T3 CPU sí; T4 pendiente | HF: no declarada |
 | `llama-3.2-3b` | `6c99cc00ae91` | T3 CPU automatizado; smoke exacto CPU; CUDA OOM a 2 capas | T3 CPU sí; T4 OOM controlado | HF: Llama 3.2 |
 | `minicpm3-4b` | `64913247e927` | T3 CPU automatizado; hash exacto | T3 CPU sí; T4 pendiente | HF: no declarada |
-| `deepseek-coder-6.7b` | `92da6238854f` | T3 incompatible: el GGUF no contiene plantilla de chat; `auto` falla | No apto aún; requiere plantilla manual | HF: other (revisar) |
+| `deepseek-coder-6.7b` | `92da6238854f` | `auto` falla por plantilla ausente; `manual:deepseek` genera pero introduce U+FFFD en el código | No apto aún; corrupción UTF-8 en `code` | HF: other (revisar) |
 | `qwen2.5-coder-7b` | `1664fccab734` | T3 CPU automatizado; hash exacto | T3 CPU sí; T4 pendiente | HF: Apache-2.0 |
 | `qwen3-8b` | `d98cdcbd03e1` | T3 con marcadores `<think>` visibles; hash exacto | No apto aún; requiere manejo de razonamiento | HF: Apache-2.0 |
 | `mistral-7b` | `14850c84ff9f` | T3 CPU automatizado; hash exacto | T3 CPU sí; T4 pendiente | HF: no declarada |
-| `codellama-7b` | `0701500c591c` | T3 incompatible: el GGUF no contiene plantilla de chat; `auto` falla | No apto aún; requiere plantilla manual | HF: Llama 2 |
+| `codellama-7b` | `0701500c591c` | T3 CPU automatizado con `manual:llama2`; hash exacto | T3 CPU sí; T4 pendiente | HF: Llama 2 |
 | `phi4-14b` | `009aba717c09` | T3 CPU automatizado; hash exacto | T3 CPU sí; T4 pendiente | HF: MIT |
 | `gemma2-9b` | `13b2a7b4115b` | T3 CPU automatizado; hash exacto | T3 CPU sí; T4 pendiente | HF: Gemma |
 
-Dieciséis modelos tienen T3 CPU automatizado con hash de catálogo coincidente:
+Diecisiete modelos tienen T3 CPU automatizado con hash de catálogo coincidente:
 `gemma3-4b`, `llama-3.2-3b`, `qwen2.5-1.5b`, `smollm2-360m`,
 `qwen2.5-coder-0.5b`, `qwen2.5-0.5b`, `llama-3.2-1b`, `qwen2.5-coder-1.5b`,
-`qwen2.5-3b`, `phi4-mini`, `qwen3-4b`, `minicpm3-4b`, `mistral-7b`, `qwen2.5-coder-7b`, `gemma2-9b` y `phi4-14b`. Cubre dos turnos, UTF-8,
-proyecto/RAG, `code`, `title` y `plan`. Qwen 2.5 1.5B también completó el T3 en
-CUDA con 4 capas; Gemma 3 y Llama 3.2 3B agotaron VRAM a 2 capas. SmolLM3 3B, Qwen3.5 4B y
-Qwen3 8B mostraron marcadores `<think>` visibles y no se consideran aptos para
-RF-03 hasta manejar razonamiento. DeepSeek Coder 6.7B y CodeLlama 7B no incluyen plantilla de chat y quedan incompatibles con `auto`. SmolLM2 y Llama 3.2 1B dieron respuestas
-repetitivas. Evidencias:
+`qwen2.5-3b`, `phi4-mini`, `qwen3-4b`, `minicpm3-4b`, `mistral-7b`,
+`qwen2.5-coder-7b`, `gemma2-9b`, `phi4-14b` y `codellama-7b` (este último con
+`manual:llama2`). Cubre dos turnos, UTF-8, proyecto/RAG, `code`, `title` y
+`plan`. Qwen 2.5 1.5B también completó el T3 en CUDA con 4 capas; Gemma 3 y
+Llama 3.2 3B agotaron VRAM a 2 capas. SmolLM3 3B, Qwen3.5 4B y Qwen3 8B
+mostraron marcadores `<think>` visibles y no se consideran aptos para RF-03
+hasta manejar razonamiento. DeepSeek Coder 6.7B no incluye plantilla; con
+`manual:deepseek` genera pero introduce U+FFFD en el código, así que sigue
+bloqueado. SmolLM2 y Llama 3.2 1B dieron respuestas repetitivas. Los 21 modelos
+tienen alguna prueba T3: 17 válidos y 4 bloqueados. Evidencias:
 [Gemma 3](evidencias/t3-gemma3-cpu-2026-12-06.json),
 [Llama 3.2 3B](evidencias/t3-llama-3.2-3b-cpu-2026-12-06.json),
 [Qwen 2.5 1.5B](evidencias/t3-qwen2.5-1.5b-cpu-2026-12-06.json),
@@ -132,17 +136,22 @@ repetitivas. Evidencias:
 [Qwen 2.5 3B](evidencias/t3-qwen2.5-3b-cpu-2026-12-06.json),
 [Phi-4 mini](evidencias/t3-phi4-mini-cpu-2026-12-06.json),
 [Qwen3 4B](evidencias/t3-qwen3-4b-cpu-2026-12-06.json),
-[MiniCPM3 4B](evidencias/t3-minicpm3-4b-cpu-2026-12-06.json), [Mistral 7B](evidencias/t3-mistral-7b-cpu-2026-12-06.json), [Qwen Coder 7B](evidencias/t3-qwen2.5-coder-7b-cpu-2026-12-06.json), [Gemma 2 9B](evidencias/t3-gemma2-9b-cpu-2026-12-06.json), [Phi-4 14B](evidencias/t3-phi4-14b-cpu-2026-12-06.json),
+[MiniCPM3 4B](evidencias/t3-minicpm3-4b-cpu-2026-12-06.json),
+[Mistral 7B](evidencias/t3-mistral-7b-cpu-2026-12-06.json),
+[Qwen Coder 7B](evidencias/t3-qwen2.5-coder-7b-cpu-2026-12-06.json),
+[Gemma 2 9B](evidencias/t3-gemma2-9b-cpu-2026-12-06.json),
+[Phi-4 14B](evidencias/t3-phi4-14b-cpu-2026-12-06.json),
+[CodeLlama 7B](evidencias/t3-codellama-7b-cpu-2026-12-06.json),
 [Qwen CUDA](evidencias/t3-qwen2.5-1.5b-cuda-4capas-2026-12-06.json),
 [Gemma OOM](evidencias/cuda-oom-gemma3-2capas-2026-12-06.json),
 [Llama OOM](evidencias/cuda-oom-llama-3.2-3b-2capas-2026-12-06.json),
 [Qwen3.5 marcadores](evidencias/marcadores-qwen3.5-4b-2026-12-06.json),
 [SmolLM3 marcadores](evidencias/marcadores-smollm3-3b-2026-12-06.json),
 [Qwen3 8B marcadores](evidencias/marcadores-qwen3-8b-2026-12-06.json),
+[DeepSeek U+FFFD](evidencias/utf8-deepseek-coder-6.7b-2026-12-06.json),
 [DeepSeek sin plantilla](evidencias/incompatible-deepseek-coder-6.7b-2026-12-06.json) y
-[CodeLlama sin plantilla](evidencias/incompatible-codellama-7b-2026-12-06.json). Los
-21 modelos tienen alguna prueba T3: 16 válidos y 5 bloqueados. T4 completo sigue
-pendiente.
+[CodeLlama sin plantilla](evidencias/incompatible-codellama-7b-2026-12-06.json).
+T4 completo sigue pendiente.
 
 Para cerrar una fila ejecutar, como mínimo:
 
