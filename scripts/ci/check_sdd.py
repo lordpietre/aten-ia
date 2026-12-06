@@ -3,6 +3,7 @@
 import argparse
 import hashlib
 import json
+from datetime import datetime
 from pathlib import Path
 import re
 import shutil
@@ -55,11 +56,90 @@ def validate_catalog(catalog, plan):
     return len(ids)
 
 
+def validate_manifest(manifest, evidence):
+    for field in ("created_at", "platform", "checks", "source_sha256", "passed"):
+        if field not in manifest:
+            raise ValueError(f"Manifiesto SDD sin {field}")
+    if not isinstance(manifest["passed"], bool):
+        raise ValueError("Manifiesto SDD con passed inválido")
+    if not isinstance(manifest["platform"], str) or not manifest["platform"].strip():
+        raise ValueError("Manifiesto SDD sin plataforma")
+    try:
+        datetime.fromisoformat(manifest["created_at"])
+    except (TypeError, ValueError):
+        raise ValueError("Manifiesto SDD con created_at inválido")
+    commit = manifest.get("base_commit")
+    if commit is not None and (
+        not isinstance(commit, str) or not re.fullmatch(r"[0-9a-f]{40}", commit)
+    ):
+        raise ValueError("Manifiesto SDD con base_commit inválido")
+    sources = manifest.get("source_sha256")
+    if not isinstance(sources, dict) or not sources:
+        raise ValueError("Manifiesto SDD sin hashes de fuentes")
+    for rel, digest in sources.items():
+        if not isinstance(rel, str) or not rel.strip():
+            raise ValueError("Manifiesto SDD con ruta de fuente inválida")
+        if not isinstance(digest, str) or not SHA256_RE.fullmatch(digest):
+            raise ValueError(f"SHA-256 de fuente inválido: {rel}")
+    checks = manifest.get("checks")
+    if not isinstance(checks, list) or not checks:
+        raise ValueError("Manifiesto SDD sin comprobaciones")
+    for check in checks:
+        for field in ("name", "cwd", "command", "exit_code", "elapsed_seconds",
+                      "log", "log_sha256"):
+            if field not in check:
+                raise ValueError(f"Comprobación SDD sin {field}")
+        if not isinstance(check["name"], str) or not check["name"].strip():
+            raise ValueError("Comprobación SDD sin nombre")
+        if not isinstance(check["cwd"], str):
+            raise ValueError(f"Comprobación {check['name']} con cwd inválido")
+        if not isinstance(check["command"], list) or not check["command"] or any(
+            not isinstance(part, str) for part in check["command"]
+        ):
+            raise ValueError(f"Comprobación {check['name']} con comando inválido")
+        if not isinstance(check["exit_code"], int) or isinstance(check["exit_code"], bool):
+            raise ValueError(f"Comprobación {check['name']} con exit_code inválido")
+        if (
+            not isinstance(check["elapsed_seconds"], (int, float))
+            or isinstance(check["elapsed_seconds"], bool)
+            or check["elapsed_seconds"] < 0
+        ):
+            raise ValueError(f"Comprobación {check['name']} con duración inválida")
+        if not isinstance(check["log"], str) or not check["log"].strip():
+            raise ValueError(f"Comprobación {check['name']} sin log")
+        if not isinstance(check["log_sha256"], str) or not SHA256_RE.fullmatch(
+            check["log_sha256"]
+        ):
+            raise ValueError(f"Comprobación {check['name']} con hash inválido")
+    return checks
+
+
+def validate_references(evidence, manifest, docs):
+    logs = {check["log"] for check in manifest["checks"]}
+    manifest_names = {
+        "continuacion-sdd-verificacion.json",
+        "continuacion-sdd-documentacion.json",
+        "integracion-sdd-checks.json",
+    }
+    count = 0
+    for path in evidence.rglob("*"):
+        if not path.is_file():
+            continue
+        rel = path.relative_to(evidence).as_posix()
+        count += 1
+        if rel in logs or path.name in manifest_names:
+            continue
+        if path.name in docs or rel in docs:
+            continue
+        raise ValueError(f"Evidencia no referenciada: {rel}")
+    return count
+
+
 def validate(root):
     evidence = root / "JULIA/docs/evidencias"
     manifest = json.loads((evidence / "continuacion-sdd-verificacion.json").read_text())
-    checks = manifest["checks"]
-    if not checks or not manifest["passed"]:
+    checks = validate_manifest(manifest, evidence)
+    if not manifest["passed"]:
         raise ValueError("El informe de verificación no está aprobado")
     for check in checks:
         path = (evidence / check["log"]).resolve()
@@ -73,15 +153,21 @@ def validate(root):
     cases = integration.get("checks") or []
     if not cases or not all(case.get("passed") for case in cases):
         raise ValueError("Las pruebas de integración del validador SDD no están aprobadas")
+    if not isinstance(integration.get("scope"), str) or not integration["scope"].strip():
+        raise ValueError("Informe de integración SDD sin alcance")
     catalog = json.loads(
         (root / "memvid-agent-core/src/models_catalog.json").read_text()
     )
     plan = (root / "JULIA/docs/PLAN-PRUEBAS-Y-TRAZABILIDAD.md").read_text()
+    sdd = (root / "JULIA/docs/SDD-COMPATIBILIDAD-Y-BENCHMARK.md").read_text()
     models = validate_catalog(catalog, plan)
+    evidence_files = validate_references(evidence, manifest, plan + "\n" + sdd)
     return {
         "logs": len(checks),
         "models": models,
         "integration_cases": len(cases),
+        "evidence_files": evidence_files,
+        "sources": len(manifest["source_sha256"]),
     }
 
 
@@ -111,9 +197,13 @@ def self_test(root):
         (tmp / "JULIA/docs").mkdir(parents=True, exist_ok=True)
         catalog_path = tmp / "memvid-agent-core/src/models_catalog.json"
         plan_path = tmp / "JULIA/docs/PLAN-PRUEBAS-Y-TRAZABILIDAD.md"
+        sdd_path = tmp / "JULIA/docs/SDD-COMPATIBILIDAD-Y-BENCHMARK.md"
         shutil.copyfile(root / "memvid-agent-core/src/models_catalog.json", catalog_path)
         shutil.copyfile(
             root / "JULIA/docs/PLAN-PRUEBAS-Y-TRAZABILIDAD.md", plan_path
+        )
+        shutil.copyfile(
+            root / "JULIA/docs/SDD-COMPATIBILIDAD-Y-BENCHMARK.md", sdd_path
         )
         catalog_text = catalog_path.read_text()
         plan_text = plan_path.read_text()
@@ -205,6 +295,39 @@ def self_test(root):
                 lambda: plan_path.write_text(plan_text),
             )
         )
+
+        manifest_path = evidence / "continuacion-sdd-verificacion.json"
+        manifest_text = manifest_path.read_text()
+
+        def manifest_without_platform():
+            data = json.loads(manifest_text)
+            del data["platform"]
+            manifest_path.write_text(json.dumps(data))
+
+        cases.append(
+            _expect_failure(
+                tmp,
+                "manifiesto incompleto rechazado",
+                "Manifiesto SDD sin platform",
+                manifest_without_platform,
+                lambda: manifest_path.write_text(manifest_text),
+            )
+        )
+
+        orphan = evidence / "evidencia-huerfana.json"
+
+        def add_orphan():
+            orphan.write_text("{}\n")
+
+        cases.append(
+            _expect_failure(
+                tmp,
+                "evidencia huérfana rechazada",
+                "Evidencia no referenciada: evidencia-huerfana.json",
+                add_orphan,
+                lambda: orphan.unlink(missing_ok=True),
+            )
+        )
     return cases
 
 
@@ -240,7 +363,8 @@ def main():
         print(f"SDD: ERROR: {error}", file=sys.stderr)
         return 1
     print(f"SDD: {summary['logs']} logs íntegros, {summary['models']} modelos "
-          f"validados y trazados, {summary['integration_cases']} casos de "
+          f"validados y trazados, {summary['evidence_files']} archivos de "
+          f"evidencia referenciados, {summary['integration_cases']} casos de "
           f"integración aprobados")
     print("La evidencia histórica no certifica el código actual ni todos los modelos.")
     return 0

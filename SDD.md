@@ -373,6 +373,8 @@ cargo run --locked -- --self-test
 (cd JULIA && cargo test --locked -- --test-threads=1)
 (cd JULIA && /usr/bin/python3 -m unittest discover -s tests -v)
 python3 scripts/ci/check_sdd.py
+python3 scripts/ci/check_deb_sdd.py --installed
+python3 scripts/ci/check_catalog_hf.py   # opcional, requiere red
 ```
 
 ### 12.2 Mapa de archivos de verificación
@@ -383,6 +385,8 @@ scripts/ci/verify.sh             Suite completa
 scripts/ci/check-docs.sh         Documentación + SDD + man
 scripts/ci/check_docs.py         Enlaces, secretos, workflows, evidencias, empaquetado
 scripts/ci/check_sdd.py          Integridad de evidencias y trazabilidad JULIA
+scripts/ci/check_deb_sdd.py      SDD y binarios dentro del .deb o de /usr
+scripts/ci/check_catalog_hf.py   Revisión, tamaño y SHA-256 en la API de HF
 scripts/ci/record_julia_evidence.py  Regenera logs y manifiesto de JULIA
 scripts/package-deb.sh           Empaquetado .deb + self-test
 scripts/uninstall-deb.sh         Desinstalación completa (datos + paquete)

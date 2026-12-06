@@ -22,6 +22,9 @@ unitarias son bytes sintéticos; no representan modelos capaces de inferencia.
   fallos, el stderr nativo y las condiciones de RAM/VRAM.
 - Una prueba omitida, sin evidencia o solo de HTTP no se registra como aprobada
   para inferencia. Las pruebas antiguas conservan su versión y sus limitaciones.
+- `scripts/ci/check_catalog_hf.py` consulta la API de Hugging Face para contrastar
+  revisión, tamaño y SHA-256 LFS. Es opcional, requiere red y no descarga pesos:
+  sus resultados no demuestran que la inferencia funcione.
 
 ## 2. Pruebas de descarga implementadas (RF-07, T1/T2)
 
@@ -64,7 +67,7 @@ ni limpieza automática de temporales huérfanos.
 | RF-04 fallos | Logs nativos y salida de aborto simulado | Aborto CUDA real observado y recuperado desde GTK |
 | RF-05 CPU/CUDA | Capacidad y capas solicitadas en `ready` | Capas reales y memoria efectiva por dispositivo |
 | RF-06 caché/lote | Gemma 3 con contexto 8192, lote 128 y V turbo3 | Llenado de contexto y otras combinaciones KV/modelo |
-| RF-07 integridad | DL-01…DL-16 y catálogo con hash/revisión | Validar los 21 archivos y fallos reales de almacenamiento |
+| RF-07 integridad | DL-01…DL-16, catálogo con hash/revisión y 21/21 metadatos contrastados con la API HF | Descargar y verificar localmente los 21 archivos; fallos reales de almacenamiento |
 | RF-08 benchmark | Ejecutable aislado, JSON y hashes | Memoria pico y carga externa controlada |
 | RF-09 métricas | Greedy y conteo real de tokens | Prefill, TTFT y decode medidos por separado |
 | RF-10 catálogo completo | Matriz explícita en §4 | Todos los modelos con T3/T4 y licencia documentada |
@@ -76,31 +79,35 @@ ni limpieza automática de temporales huérfanos.
 al catálogo. No significa certificación: ninguna fila completa aún todos los
 casos T3/T4. La revisión fija y el SHA-256 completo se encuentran en el
 [catálogo versionado](../../memvid-agent-core/src/models_catalog.json).
-La columna licencia queda pendiente de verificación para todas las entradas.
+La API de Hugging Face confirmó el 21/21 la revisión, el tamaño y el SHA-256 LFS
+publicados; véase [la verificación del catálogo](evidencias/catalogo-hf-verificacion.json).
+No se descargaron los pesos. La licencia es el metadato declarado en Hugging
+Face, no una aprobación legal; `no declarada` no implica que el modelo carezca
+de licencia, solo que la API no la expone.
 
-| ID | SHA-256 (prefijo) | Evidencia actual | T3/T4 completos | Licencia |
+| ID | SHA-256 (prefijo) | Evidencia actual | T3/T4 completos | Licencia (metadato HF) |
 |---|---|---|---|---|
-| `smollm2-360m` | `2fa3f013dcdd` | No probado | Pendiente | Pendiente |
-| `qwen2.5-coder-0.5b` | `8c3d7a77d612` | No probado | Pendiente | Pendiente |
-| `qwen2.5-coder-1.5b` | `f530705d4476` | No probado | Pendiente | Pendiente |
-| `qwen2.5-0.5b` | `74a4da8c9fdb` | No probado | Pendiente | Pendiente |
-| `qwen2.5-1.5b` | `1adf0b11065d` | Smoke CPU de otra conversión; hash de catálogo sin probar | Pendiente | Pendiente |
-| `qwen2.5-3b` | `9c9f56a391a3` | No probado | Pendiente | Pendiente |
-| `smollm3-3b` | `4de907d2d388` | No probado | Pendiente | Pendiente |
-| `phi4-mini` | `01999f17c39c` | No probado | Pendiente | Pendiente |
-| `qwen3-4b` | `2fde00ce69dd` | No probado | Pendiente | Pendiente |
-| `qwen3.5-4b` | `00fe7986ff5f` | No probado | Pendiente | Pendiente |
-| `gemma3-4b` | `499603024258` | Smoke exacto CPU/CUDA; V turbo3 y entrada 1800 tokens | Pendiente | Pendiente |
-| `llama-3.2-1b` | `1d0e9419ec4e` | No probado | Pendiente | Pendiente |
-| `llama-3.2-3b` | `6c99cc00ae91` | Smoke exacto CPU | Pendiente | Pendiente |
-| `minicpm3-4b` | `64913247e927` | No probado | Pendiente | Pendiente |
-| `deepseek-coder-6.7b` | `92da6238854f` | No probado | Pendiente | Pendiente |
-| `qwen2.5-coder-7b` | `1664fccab734` | No probado | Pendiente | Pendiente |
-| `qwen3-8b` | `d98cdcbd03e1` | No probado | Pendiente | Pendiente |
-| `mistral-7b` | `14850c84ff9f` | No probado | Pendiente | Pendiente |
-| `codellama-7b` | `0701500c591c` | No probado | Pendiente | Pendiente |
-| `phi4-14b` | `009aba717c09` | No probado | Pendiente | Pendiente |
-| `gemma2-9b` | `13b2a7b4115b` | No probado | Pendiente | Pendiente |
+| `smollm2-360m` | `2fa3f013dcdd` | No probado | Pendiente | HF: Apache-2.0 |
+| `qwen2.5-coder-0.5b` | `8c3d7a77d612` | No probado | Pendiente | HF: Apache-2.0 |
+| `qwen2.5-coder-1.5b` | `f530705d4476` | No probado | Pendiente | HF: Apache-2.0 |
+| `qwen2.5-0.5b` | `74a4da8c9fdb` | No probado | Pendiente | HF: Apache-2.0 |
+| `qwen2.5-1.5b` | `1adf0b11065d` | Smoke CPU de otra conversión; hash de catálogo sin probar | Pendiente | HF: Apache-2.0 |
+| `qwen2.5-3b` | `9c9f56a391a3` | No probado | Pendiente | HF: other (revisar) |
+| `smollm3-3b` | `4de907d2d388` | No probado | Pendiente | HF: Apache-2.0 |
+| `phi4-mini` | `01999f17c39c` | No probado | Pendiente | HF: no declarada |
+| `qwen3-4b` | `2fde00ce69dd` | No probado | Pendiente | HF: no declarada |
+| `qwen3.5-4b` | `00fe7986ff5f` | No probado | Pendiente | HF: Apache-2.0 |
+| `gemma3-4b` | `499603024258` | Smoke exacto CPU/CUDA; V turbo3 y entrada 1800 tokens | Pendiente | HF: no declarada |
+| `llama-3.2-1b` | `1d0e9419ec4e` | No probado | Pendiente | HF: no declarada |
+| `llama-3.2-3b` | `6c99cc00ae91` | Smoke exacto CPU | Pendiente | HF: Llama 3.2 |
+| `minicpm3-4b` | `64913247e927` | No probado | Pendiente | HF: no declarada |
+| `deepseek-coder-6.7b` | `92da6238854f` | No probado | Pendiente | HF: other (revisar) |
+| `qwen2.5-coder-7b` | `1664fccab734` | No probado | Pendiente | HF: Apache-2.0 |
+| `qwen3-8b` | `d98cdcbd03e1` | No probado | Pendiente | HF: Apache-2.0 |
+| `mistral-7b` | `14850c84ff9f` | No probado | Pendiente | HF: no declarada |
+| `codellama-7b` | `0701500c591c` | No probado | Pendiente | HF: Llama 2 |
+| `phi4-14b` | `009aba717c09` | No probado | Pendiente | HF: MIT |
+| `gemma2-9b` | `13b2a7b4115b` | No probado | Pendiente | HF: Gemma |
 
 Para cerrar una fila ejecutar, como mínimo:
 
@@ -124,11 +131,13 @@ tests/formato de su backend. El motor conserva su suite completa. El job de
 documentación ejecuta `check_sdd.py` a través de `check_docs.py`, que valida el
 esquema del catálogo, los hashes de los logs, los casos de integración, la matriz
 de 21 modelos y la trazabilidad RF-01…RF-11 sin descargar pesos ni ejecutar
-inferencia. También ejecuta un auto-test con cinco fallos inyectados para
+inferencia. También ejecuta un auto-test con siete fallos inyectados para
 comprobar que el validador no acepta evidencias inválidas. La configuración ha
 sido revisada localmente; una ejecución remota sigue pendiente.
 Los workflows de release ejecutan la misma comprobación en la compilación nativa
-antes de publicar el paquete. No se automatizan aún GPU, empaquetado de JULIA,
+antes de publicar el paquete. `scripts/ci/check_deb_sdd.py` verifica un `.deb` o,
+con `--installed`, la copia de `/usr`; `verify.sh` lo activa con `JULIA_DEB` o
+`JULIA_DEB_INSTALLED=1`. No se automatizan aún GPU, construcción de JULIA en CI,
 sesiones GTK reales o descarga de los 21 GGUF.
 
 Comandos desde la raíz del repositorio (las bibliotecas locales son opcionales si
@@ -142,7 +151,12 @@ cargo test --locked --manifest-path JULIA/Cargo.toml -- --test-threads=1
 cargo +1.100.0 fmt --all --manifest-path memvid-agent-core/Cargo.toml -- --check
 cargo +1.100.0 fmt --all --manifest-path JULIA/Cargo.toml -- --check
 cargo +1.100.0 clippy --locked --manifest-path memvid-agent-core/Cargo.toml --lib
+python3 scripts/ci/check_sdd.py --self-test
+python3 scripts/ci/check_deb_sdd.py --installed
 git diff --check
+
+# Opcional, requiere red y no descarga pesos:
+python3 scripts/ci/check_catalog_hf.py --output /tmp/catalogo-hf.json
 ```
 
 La variante AVX2 requiere un procesador compatible; usar las bibliotecas genéricas

@@ -35,6 +35,18 @@
       "kind": "injected",
       "passed": true,
       "detail": "Falta trazabilidad de RF-11"
+    },
+    {
+      "case": "manifiesto incompleto rechazado",
+      "kind": "injected",
+      "passed": true,
+      "detail": "Manifiesto SDD sin platform"
+    },
+    {
+      "case": "evidencia huérfana rechazada",
+      "kind": "injected",
+      "passed": true,
+      "detail": "Evidencia no referenciada: evidencia-huerfana.json"
     }
   ],
   "scope": "Validador SDD y fallos inyectados en una copia temporal; no repite la suite completa ni ejecuta CI remota"

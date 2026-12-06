@@ -63,6 +63,7 @@ jobs:
             groff \
             pkg-config \
             python3 \
+            python3-yaml \
             ca-certificates
           # ATEN_PORTABLE needs the static C++/OpenMP runtimes from the
           # compiler that build.rs will actually use.

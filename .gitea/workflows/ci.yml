@@ -34,7 +34,7 @@ jobs:
           apt-get update -y
           apt-get install -y --no-install-recommends \
             cmake libssl-dev clang libclang-dev gcc \
-            python3 python3-gi gir1.2-gtk-3.0
+            python3 python3-yaml python3-gi gir1.2-gtk-3.0
 
       - name: Install system dependencies (aarch64 cross)
         if: matrix.cross == true
@@ -173,10 +173,10 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
-      - name: Install groff
+      - name: Install documentation dependencies
         run: |
           apt-get update -qq
-          apt-get install -y -qq groff
+          apt-get install -y -qq groff python3-yaml
       - name: Documentation checks
         run: ./scripts/ci/check-docs.sh
 

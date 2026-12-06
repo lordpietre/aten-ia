@@ -1,5 +1,5 @@
 {
-  "created_at": "2026-12-06T05:41:15.380618+00:00",
+  "created_at": "2026-12-06T05:54:06.331681+00:00",
   "platform": "Linux-6.8.0-151-generic-x86_64-with-glibc2.39",
   "status": "passed",
   "checks": [
@@ -31,7 +31,7 @@
     {
       "name": "evidence_hashes",
       "passed": true,
-      "output": "  ok    7 logs íntegros, 21 modelos validados, 6 casos de integración y 5 fallos inyectados rechazados; smoke de Gemma 3 coherente\n"
+      "output": "  ok    7 logs íntegros, 21 modelos validados, 31 archivos de evidencia y 23 fuentes con hash; 8 casos de integración y 7 fallos inyectados rechazados; smoke de Gemma 3 coherente\n"
     },
     {
       "name": "packaging_syntax_and_diff",
@@ -41,13 +41,15 @@
   ],
   "scope": "Archivos requeridos, enlaces locales, configuración de ejemplo, secretos en archivos versionados, parseo YAML y pasos JULIA, integridad de evidencias SDD, smoke coherente con el catálogo y sintaxis de empaquetado. No es una ejecución remota de CI ni una auditoría de secretos.",
   "source_sha256": {
-    "SDD.md": "e51c9c630b922711f560f99352bb9cfa23f86510e93ba629fb2459c59ee28f72",
-    "JULIA/README.md": "d2a0d02345995d22dcd900fd8fefe506689f4406822620473ee75f6559ca7696",
-    "JULIA/docs/SDD-COMPATIBILIDAD-Y-BENCHMARK.md": "4e62b0c3f8593b8bb935710fee89ba58328fe50f7ad14d89a5785a71d48405a3",
-    "JULIA/docs/PLAN-PRUEBAS-Y-TRAZABILIDAD.md": "f1054395dbb04fc7a46f6ce08cddc7fc865f60471858a875941c82bdd69d72e7",
-    "scripts/ci/check_docs.py": "1a6655f69466516e3666c70c615fd2f11c8ccea957a0a6af0669aa8d663dcf5a",
-    "scripts/ci/check_sdd.py": "0577877083bf7e6317a175fb348358243e9c272e29d639b6a3ce190e10106db4",
-    "scripts/ci/record_julia_evidence.py": "5b4ad0c8372cde6c14df2fb5c7192dc0b29a0372add12c861438f185475f3782",
+    "SDD.md": "57c05ea4827ec32e3b352b732a8061f41d69846d40204000633a483c231fc7cb",
+    "JULIA/README.md": "f0d91d231da917023241d2e802d090de8ab974e8a5c682fbba6c172cb730df11",
+    "JULIA/docs/SDD-COMPATIBILIDAD-Y-BENCHMARK.md": "3ae9d36b60ab03d6bc1650c1131fac716590db9828e7d7fde27bbbc4bf9d177b",
+    "JULIA/docs/PLAN-PRUEBAS-Y-TRAZABILIDAD.md": "c9cf5ff25cc81a30f7ea0d4f635cd83839e2397b572409cd00bca4a37305111a",
+    "scripts/ci/check_docs.py": "de2526d1d354a3236fd50a1c39890313a5f99d1a9848e3e4d0bf3d149f631ad7",
+    "scripts/ci/check_sdd.py": "a822505d8d59acebeff96257f91135bc3249060373617d31b6374e53a7f7631b",
+    "scripts/ci/check_deb_sdd.py": "0addbe9783010457f33817aaef945a4f14d24678614502c678aecea3bc06b0fd",
+    "scripts/ci/check_catalog_hf.py": "57a6be8437ea79e1f0428a2425ef939f8df7f3a0802572865067230e892347b9",
+    "scripts/ci/record_julia_evidence.py": "6043a78f449d04137e2dd4bed52c815decc60df836856f205f08c9a3cffeab36",
     "scripts/ci/check-docs.sh": "b5bb8fbff6611ac9f913cb09a36bafd201b4a6b0970c46fa950cc516bc878901",
     "JULIA/crear-deb.sh": "87936ac4d8588e9bf4e6e99bd4a57e48876a8822e3ff485492bc751646f08cc5"
   }

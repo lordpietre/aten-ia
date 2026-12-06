@@ -43,7 +43,7 @@ flowchart LR
 | H-04 | El contexto 8192 con TurboQuant y lote predeterminado tampoco cabía íntegramente en la GPU. | Con V=`turbo3` y 999 capas, falló una reserva de 2068 MiB del búfer de cálculo: [evidencia](evidencias/gemma3-cuda-turbo3-8192.json). Con 10 capas hubo un aborto en inferencia: [evidencia](evidencias/gemma3-cuda-turbo3-8192-10capas.json). | Se puede reducir el lote mediante `ATEN_N_BATCH`; no se ha demostrado que corrija todas las combinaciones. |
 | H-05 | El callback de llama.cpp descartaba detalles de error. | El fallo se mostraba solo como `Failed to create context`. | Se capturan errores y se adjuntan al fallo; también se escriben en stderr para abortos nativos. GTK conserva el final de stderr y lo muestra si el proceso termina con error; probado con un aborto simulado. |
 | H-06 | La temperatura cero seguía muestreando; el sampler se reiniciaba en cada token y el conteo retokenizaba la respuesta. | El código anterior creaba `dist(0)` en cada iteración y no seleccionaba `greedy` para `temp=0`. El texto retokenizado no necesariamente reproduce los tokens generados. | `temp=0` usa greedy, el sampler conserva su estado durante la respuesta y se cuentan los tokens emitidos. |
-| H-07 | Originalmente, las 21 entradas tenían `sha256: null` y apuntaban a `main`. | El verificador solo puede comprobar el magic `GGUF` si falta hash. Se consultaron revisión, tamaño y SHA-256 en la [API de Hugging Face](evidencias/catalogo-hf-metadatos.json). | Las 21 URLs ya fijan revisión y hash publicado; Gemma 3 y Llama 3.2 3B coinciden con los archivos locales. Falta descargar y comprobar los demás y verificar licencias. Una configuración antigua conserva su hash anterior. |
+| H-07 | Originalmente, las 21 entradas tenían `sha256: null` y apuntaban a `main`. | El verificador solo puede comprobar el magic `GGUF` si falta hash. Se consultaron revisión, tamaño y SHA-256 en la [API de Hugging Face](evidencias/catalogo-hf-metadatos.json) y se repitieron 21/21 con [verificación automatizada](evidencias/catalogo-hf-verificacion.json). | Las 21 URLs fijan revisión y hash publicado; revisión, tamaño y SHA-256 LFS coinciden con la API. Gemma 3 y Llama 3.2 3B coinciden además con los archivos locales. Falta descargar y comprobar los demás localmente y revisar los términos de cada licencia. Una configuración antigua conserva su hash anterior. |
 | H-08 | Había dos rutas de descarga con garantías diferentes y un temporal compartido por destino. | La ruta del catálogo escribía directamente en el destino; la otra eliminaba `model.part` al comenzar, interfiriendo con otros intentos. | Corregido: ruta común, temporal exclusivo, publicación sin sobrescritura, checksum/firma y pruebas de cancelación, concurrencia y ENOSPC inyectado. Véase §5.5. |
 | H-09 | La documentación y CI de producto no coincidían con el árbol real. | El README mencionaba un `build.yml` inexistente. | README corregido; CI de GitHub/Gitea ampliada con Python y backend JULIA. Pendiente ejecución remota y automatización de empaquetado/GPU. |
 | H-10 | La mayoría de las pruebas no cargan un modelo real. | Las suites de Rust emplean `LlamaContext::null()` y las de escritorio omiten elementos ausentes. | Añadidas pruebas reales manuales y ejecutor reproducible; falta matriz automatizada con GGUF. |
@@ -60,7 +60,7 @@ El texto de error exacto aportado por el usuario no estaba disponible durante es
 | RF-04 | Memoria insuficiente | Mostrar causa, contexto y capas solicitadas; no marcar como resultado válido un error o aborto. Fallos reproducidos; presentación de aborto nativo en GTK pendiente. |
 | RF-05 | CPU y CUDA | Declarar capacidad del backend y capas solicitadas; evitar convertir silenciosamente un resultado fallido de GPU en un resultado CPU. La cantidad realmente descargada aún no se instrumenta. |
 | RF-06 | Caché y lotes | Aceptar tipos KV configurables y un lote inferior al predeterminado sin cambiar el contexto. Probado `f16/turbo3`, 8192 y lote 128 en Gemma 3. |
-| RF-07 | Integridad | Descargar de forma atómica y verificar hash y tamaño de cada modelo catalogado. Hashes/revisiones incorporados y descarga común implementada. Comprueba longitud HTTP cuando existe y SHA-256 cuando se proporciona; `size_mb` solo orienta al usuario. **Pendiente:** descargar/verificar los 21 archivos y probar fallos reales de almacenamiento. |
+| RF-07 | Integridad | Descargar de forma atómica y verificar hash y tamaño de cada modelo catalogado. Hashes/revisiones incorporados y descarga común implementada. Comprueba longitud HTTP cuando existe y SHA-256 cuando se proporciona; `size_mb` solo orienta al usuario. La API de Hugging Face confirmó revisión, tamaño y SHA-256 LFS de 21/21. **Pendiente:** descargar y verificar localmente los 21 archivos y probar fallos reales de almacenamiento. |
 | RF-08 | Benchmark | Aislar datos, fijar parámetros, registrar identidad de binario/modelo, hardware, repeticiones, respuestas y fallos. Implementado en script; aislamiento de carga externa y medición de memoria pico pendientes. |
 | RF-09 | Muestreo y métricas | A temperatura cero, usar greedy; contar tokens emitidos y definir cada tasa. Implementado; falta medir por separado prefill, primer token y decodificación. |
 | RF-10 | Compatibilidad completa | Probar las 21 combinaciones exactas, por revisión/hash y backend en una máquina con recursos suficientes; conservar resultado y logs. **Pendiente.** |
@@ -180,8 +180,9 @@ Equipo: Intel Xeon E5-2650 v4, ~15,5 GiB RAM, Linux x86-64 y Quadro K2200 de 409
 | CUDA sin memoria / aborto | Los fallos no se cuentan como resultados válidos. El binario final con 999 capas abortó aun con lote 128 y ~3263 MiB libres. | [f16, 8192](evidencias/gemma3-cuda-8192.json), [turbo3, lote anterior](evidencias/gemma3-cuda-turbo3-8192.json), [aborto](evidencias/gemma3-cuda-turbo3-8192-10capas.json), [binario final](evidencias/gemma3-cuda-turbo3-final-1800.json) |
 | URLs | 21/21 respondieron 302 a HEAD sin seguir redirecciones en el momento de la comprobación. | [JSON](evidencias/catalogo-head.json) |
 | Identidad de archivos | Metadatos de 21 archivos, publicados por Hugging Face; coincidencia local para Gemma 3 y Llama 3.2 3B. | [JSON de metadatos](evidencias/catalogo-hf-metadatos.json) |
+| Catálogo frente a la API de Hugging Face | 21/21 revisiones, tamaños y SHA-256 LFS coinciden; licencias declaradas registradas para revisión. No se descargaron pesos ni se ejecutó inferencia. | [JSON de verificación](evidencias/catalogo-hf-verificacion.json) |
 | `.deb` extraído sin instalar | El ejecutor y el SDD están presentes; el backend CUDA generó con Gemma 3/TurboQuant y el genérico con SmolLM2 135M. Respuestas cortas, sin evaluación de calidad. | [CUDA](evidencias/paquete-cuda-turbo3.json), [CPU genérico](evidencias/paquete-cpu-generico.json) |
-| `.deb` reconstruido, reinstalado y probado | `julia-benchmark` del sistema usó el backend AVX2 instalado con Gemma 3 en CPU, contexto 1024, KV `f16`, 34 tokens de prompt y respuesta `Listo.` de 3 tokens. El paquete incluye SDD, plan, manifiesto e informe de integración; sus hashes coinciden con el árbol. SHA-256 del paquete: `8a78845ca5c1…`. | [JSON](evidencias/paquete-sdd-2026-12-06.json) |
+| `.deb` reconstruido, reinstalado y probado | `julia-benchmark` del sistema usó el backend AVX2 instalado con Gemma 3 en CPU, contexto 1024, KV `f16`, 34 tokens de prompt y respuesta `Listo.` de 3 tokens. El paquete incluye SDD, plan, manifiesto e informe de integración; sus hashes coinciden con el árbol. SHA-256 final: `213650e35d3c…`. | [JSON](evidencias/paquete-sdd-2026-12-06.json) |
 
 Las tasas son exploratorias, con un único prompt y diferencias de backend/condiciones entre pruebas; no sirven como clasificación definitiva de modelos ni como comparación controlada CPU/GPU. Los hashes, tiempos y respuestas completas están en cada archivo. El uso de `git_dirty: true` indica que no se trataba de binarios construidos exclusivamente desde el commit base.
 
@@ -226,7 +227,7 @@ y no interpretar el manifiesto como certificación de los 21 modelos.
 
 | Prioridad | Trabajo y entregable | Cierre verificable |
 |---|---|---|
-| P0 | Validar los 21 archivos frente a las revisiones y hashes incorporados y verificar licencias. La unificación de descargas ya está implementada (§5.5). | 21 archivos comprobados y licencias documentadas; extender las pruebas de fallo a disco lleno real, corte de proceso y fsync. |
+| P0 | Contrastar los 21 archivos frente a las revisiones, tamaños y hashes publicados y revisar licencias. La unificación de descargas ya está implementada (§5.5); el contraste con la API de HF es 21/21. | Falta descargar y verificar localmente los 21 archivos y extender las pruebas de fallo a disco lleno real, corte de proceso y fsync; documentar los términos de licencia aplicables. |
 | P0 | Convertir fallos de carga, CUDA y abortos en diagnósticos visibles y recuperables; exponer contexto/lote/capas. | Tests con memoria insuficiente y aborto simulado; mensaje y reintento sin perder la conversación. |
 | P0 | Matriz real de 21 modelos y plantillas contra sus referencias originales; etiquetar estados `verificado`, `no probado` e `incompatible`. | T3 en CPU suficiente y T4 por GPU compatible, evidencias por hash, sin marcadores ni datos perdidos. |
 | P1 | Presupuesto de RAM/VRAM y elección explícita de contexto, capas y lote en GTK. | Previsión frente a uso real con margen documentado; nunca reducir o cambiar backend sin informar. |
@@ -240,7 +241,7 @@ y no interpretar el manifiesto como certificación de los 21 modelos.
 - Las plantillas de llama.cpp se detectan por patrones; modelos nuevos, conversiones antiguas sin metadatos y roles de herramientas requieren pruebas específicas. El modo manual puede producir salida incorrecta si se elige mal.
 - La generación token a token convierte cada fragmento a texto; conviene probar caracteres UTF-8 repartidos entre tokens y acumular bytes antes de decodificar si aparecen sustituciones.
 - Los resultados `ready` no prueban calidad, carga total de capas a GPU, compatibilidad multimodal ni comportamiento de contextos llenos.
-- Configuraciones antiguas o modelos personalizados sin hash siguen usando una comprobación de cuatro bytes, que no detecta un GGUF truncado que conserve la cabecera. Los hashes publicados del catálogo aún no se han contrastado descargando todos los archivos.
+- Configuraciones antiguas o modelos personalizados sin hash siguen usando una comprobación de cuatro bytes, que no detecta un GGUF truncado que conserve la cabecera. Los hashes publicados del catálogo se contrastaron con la API de Hugging Face, pero no se descargaron todos los archivos para verificarlos localmente.
 - La búsqueda RAG es por palabras; su calidad y la del agente de herramientas no se infieren del benchmark de completado. Los comandos locales y accesos web requieren una revisión de seguridad propia.
 - El cambio está en el código fuente: hay que reconstruir binarios y paquete y
   reiniciar JULIA para utilizarlo. En este equipo se reconstruyó e instaló el
@@ -300,20 +301,28 @@ fija y archivo GGUF, SHA-256 único y completo, tamaño, contexto y plantilla
 `auto`), los hashes de los logs históricos, los casos de integración, la matriz
 de 21 modelos y la presencia de RF-01…RF-11; y revisa la sintaxis de los scripts
 de empaquetado y `git diff --check`. Además ejecuta el auto-test del validador,
-que debe aceptar el estado actual y rechazar cinco fallos inyectados: log
-alterado, matriz obsoleta, URL sin revisión, ID duplicado y requisito ausente.
-Si PyYAML no está disponible, la estructura de los workflows se comprueba de
-forma textual. Los workflows de release de GitHub y Gitea ejecutan
-`check-docs.sh` en la compilación nativa, de modo que el paquete no se publica
-si falla el catálogo, la evidencia o la propia documentación. `crear-deb.sh`
-comprueba además que el `.deb` contiene el SDD, el plan, el manifiesto, el
-informe de integración, `julia-benchmark` y `julia.py`; el smoke del paquete
-extraído sigue siendo manual.
+que debe aceptar el estado actual y rechazar siete fallos inyectados: log
+alterado, matriz obsoleta, URL sin revisión, ID duplicado, requisito ausente,
+manifiesto incompleto y evidencia huérfana. También comprueba el esquema del
+manifiesto y que cada archivo de evidencia esté referenciado por el SDD, el plan
+o un log del manifiesto. En CI se instala `python3-yaml`; si no está disponible,
+la estructura de los workflows se comprueba de forma textual. Los workflows de
+release de GitHub y Gitea ejecutan `check-docs.sh` en la compilación nativa, de
+modo que el paquete no se publica si falla el catálogo, la evidencia o la propia
+documentación. `crear-deb.sh` comprueba además que el `.deb` contiene el SDD, el
+plan, el manifiesto, el informe de integración, `julia-benchmark` y `julia.py`.
+`scripts/ci/check_deb_sdd.py` verifica sin `sudo` el SHA-256, la extracción, los
+documentos, evidencias, `julia.py` y catálogo frente al árbol, y que los
+backends incluidos sean ELF presentes;
+`--installed` compara `/usr`. `verify.sh` lo ejecuta si se define `JULIA_DEB` o
+`JULIA_DEB_INSTALLED=1`. El smoke con un modelo real sigue siendo manual.
 
 ```bash
 python3 scripts/ci/check_sdd.py
 python3 scripts/ci/check_sdd.py --self-test
 python3 scripts/ci/check_sdd.py --self-test --json > /tmp/integracion-sdd.json
+python3 scripts/ci/check_deb_sdd.py
+python3 scripts/ci/check_deb_sdd.py --installed
 ```
 
 El último comando no debe redirigirse directamente sobre
@@ -344,6 +353,7 @@ se garantiza que el contexto configurado quepa. Los tipos KV siguen en config.js
 
 Se prueban persistencia, preservación de identidad y configuración ajena, valores
 inválidos, fallo de escritura, prioridad del entorno y conservación del lote por
-Rust. Evidencias: [Python](evidencias/ajustes-inferencia-tests.log) y
-[Rust](evidencias/ajustes-inferencia-rust.log). No se ha realizado una sesión GTK
-manual ni reconstruido el paquete de distribución en esta iteración.
+Rust. Evidencias: [Python](evidencias/ajustes-inferencia-tests.log),
+[Rust](evidencias/ajustes-inferencia-rust.log) y
+[backend](evidencias/ajustes-inferencia-backend.log). Se reconstruyó el paquete
+y se probó el ejecutable instalado; no se realizó una sesión GTK manual.

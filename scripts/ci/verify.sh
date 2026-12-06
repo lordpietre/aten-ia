@@ -60,6 +60,16 @@ cargo test --locked -- --test-threads=1
 step "JULIA: pruebas Python"
 /usr/bin/python3 -m unittest discover -s tests -v
 
+if [[ "${JULIA_DEB_INSTALLED:-0}" == "1" ]]; then
+    step "JULIA: SDD del paquete instalado"
+    /usr/bin/python3 "$ROOT/scripts/ci/check_deb_sdd.py" --installed
+fi
+
+if [[ -n "${JULIA_DEB:-}" ]]; then
+    step "JULIA: SDD del paquete .deb"
+    /usr/bin/python3 "$ROOT/scripts/ci/check_deb_sdd.py" "$JULIA_DEB"
+fi
+
 step "documentation checks"
 "$ROOT/scripts/ci/check-docs.sh"
 
