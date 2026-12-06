@@ -252,6 +252,8 @@ def check_evidence(root: Path) -> None:
         fail("el smoke de Gemma 3 no coincide con un hash del catálogo")
     ok(
         f"{summary['logs']} logs íntegros, {summary['models']} modelos validados, "
+        f"{summary['licenses']} licencias contrastadas, "
+        f"{summary['t3_models']} evidencias T3, "
         f"{summary['evidence_files']} archivos de evidencia y "
         f"{summary['sources']} fuentes con hash; {summary['integration_cases']} "
         f"casos de integración y {len(rejected)} fallos inyectados rechazados; "

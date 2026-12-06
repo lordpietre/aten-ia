@@ -28,6 +28,7 @@ else
 fi
 install -m755 "$vosk_lib" "$stage/usr/lib/julia/libvosk.so"
 install -m755 "$project_dir/benchmark_models.py" "$stage/usr/bin/julia-benchmark"
+install -m755 "$repo_dir/scripts/ci/run_model_smoke.py" "$stage/usr/bin/julia-smoke"
 install -m644 "$project_dir/julia.py" "$project_dir/voz.py" \
   "$project_dir/conversation_store.py" "$project_dir/system_tools.py" \
   "$project_dir/agent_loop.py" "$stage/usr/lib/julia/"
@@ -145,6 +146,7 @@ for required in \
   usr/share/doc/julia-voz/docs/evidencias/continuacion-sdd-verificacion.json \
   usr/share/doc/julia-voz/docs/evidencias/integracion-sdd-checks.json \
   usr/bin/julia-benchmark \
+  usr/bin/julia-smoke \
   usr/lib/julia/julia.py; do
   if ! grep -q " \./$required\$" <<<"$listing"; then
     echo "Falta en el paquete: $required" >&2

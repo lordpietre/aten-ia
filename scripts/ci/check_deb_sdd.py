@@ -22,11 +22,13 @@ REQUIRED = [
     "usr/share/doc/julia-voz/docs/evidencias/continuacion-sdd-verificacion.json",
     "usr/share/doc/julia-voz/docs/evidencias/integracion-sdd-checks.json",
     "usr/bin/julia-benchmark",
+    "usr/bin/julia-smoke",
     "usr/lib/julia/julia.py",
     "usr/lib/julia/models_catalog.json",
 ]
 
 COMPARE = [
+    ("usr/bin/julia-smoke", "scripts/ci/run_model_smoke.py"),
     ("usr/lib/julia/julia.py", "JULIA/julia.py"),
     ("usr/lib/julia/models_catalog.json", "memvid-agent-core/src/models_catalog.json"),
     ("usr/share/doc/julia-voz/README.md", "JULIA/README.md"),

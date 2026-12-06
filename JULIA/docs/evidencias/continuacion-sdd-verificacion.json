@@ -1,7 +1,7 @@
 {
-  "created_at": "2026-12-06T06:09:45.146058+00:00",
+  "created_at": "2026-12-06T18:20:02.079248+00:00",
   "platform": "Linux-6.8.0-151-generic-x86_64-with-glibc2.39",
-  "base_commit": "706554bbfbd541ae2f56b97a7797f3ff37482427",
+  "base_commit": "a9660ca8ad87329487eec4ae2cdc5c4cffe6bb87",
   "environment": {
     "LLAMA_LOCAL_LIBS": "/home/x/proyectos/aten-ia/JULIA/.build/libs-avx2"
   },
@@ -17,13 +17,13 @@
         "--test-threads=1"
       ],
       "exit_code": 0,
-      "elapsed_seconds": 233.474,
+      "elapsed_seconds": 235.871,
       "log": "continuacion-sdd/motor-tests.log",
-      "log_sha256": "856415f380f1d6ebef9aa0f171fe2c8671b6e8a4031b9c07c88ccd91d978e3aa",
+      "log_sha256": "037128bbc744d74a6020584018146f6f12f0f7b4c581ba237da4ecb423c5e6cc",
       "test_results": [
         {
           "status": "ok",
-          "passed": 444,
+          "passed": 445,
           "failed": 0,
           "ignored": 0
         },
@@ -88,9 +88,9 @@
         "--test-threads=1"
       ],
       "exit_code": 0,
-      "elapsed_seconds": 0.965,
+      "elapsed_seconds": 8.003,
       "log": "continuacion-sdd/julia-tests.log",
-      "log_sha256": "c0b1add8e54f0701cae5203da94fcfb6d5093eaa847510762dfe9663bd28da2d",
+      "log_sha256": "93f63a408992b6cfd88226ec93f1debac178dd061190cdc9e5619a9aae1c1c68",
       "test_results": [
         {
           "status": "ok",
@@ -113,9 +113,9 @@
         "-v"
       ],
       "exit_code": 0,
-      "elapsed_seconds": 1.943,
+      "elapsed_seconds": 2.019,
       "log": "continuacion-sdd/python-tests.log",
-      "log_sha256": "2ceae81a998699b28690af419cd72d93158e41eeeb47b57ce342a4fc85c0110c",
+      "log_sha256": "81cea61b132240677e93946b8a9fc5616916bfa70d029a7a5d84c9e7501d9931",
       "tests_run": 107,
       "skipped": 2
     },
@@ -130,7 +130,7 @@
         "--check"
       ],
       "exit_code": 0,
-      "elapsed_seconds": 0.307,
+      "elapsed_seconds": 0.294,
       "log": "continuacion-sdd/motor-fmt.log",
       "log_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
       "test_results": []
@@ -146,7 +146,7 @@
         "--check"
       ],
       "exit_code": 0,
-      "elapsed_seconds": 0.346,
+      "elapsed_seconds": 0.378,
       "log": "continuacion-sdd/julia-fmt.log",
       "log_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
       "test_results": []
@@ -161,9 +161,9 @@
         "--lib"
       ],
       "exit_code": 0,
-      "elapsed_seconds": 0.296,
+      "elapsed_seconds": 4.521,
       "log": "continuacion-sdd/motor-clippy.log",
-      "log_sha256": "4aec75fd7f3cc351adfd1bf9676c073493e4d018d408ce9df032c17a802a136b",
+      "log_sha256": "458a2c1775d0120c86ea14ce446e30ae9bc8672e6d64b02fd56cb1887368a54f",
       "test_results": []
     },
     {
@@ -175,7 +175,7 @@
         "--check"
       ],
       "exit_code": 0,
-      "elapsed_seconds": 0.018,
+      "elapsed_seconds": 0.024,
       "log": "continuacion-sdd/diff-check.log",
       "log_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
       "test_results": []
@@ -185,7 +185,7 @@
     "memvid-agent-core/src/agent.rs": "e4fbb9fa9fbba822c10b08f133140a6566c8fc328a39997f09e2bc2ba92913e3",
     "memvid-agent-core/src/config.rs": "16e3d5d3402f615aa14359f9cb2e1af650fcab18fa71b94a5aa7a47e5e795da9",
     "memvid-agent-core/src/generation.rs": "acfc9c014c14ee61d2ecc8c71886ef2e8c6c3a4bc4951b05f1191a04d195c075",
-    "memvid-agent-core/src/llama/context.rs": "7f4bbb97420681d13d4b4b1dc071617a9db5f4583993147d3e6c26871ef43388",
+    "memvid-agent-core/src/llama/context.rs": "4fcb43ee128bdb57baafae9d61c052818989976f1f740df947ffc9e69d5f99a6",
     "memvid-agent-core/src/models.rs": "1bde0fc48e16c78ca2b82e3a2354e0453634526d2996a8d9c7be880c2d3f138b",
     "memvid-agent-core/src/models_catalog.rs": "63df4a672f9f06d0860fc8e311674b4975c3619481500ce620f583eb5d888f7b",
     "memvid-agent-core/src/models_catalog.json": "e8cb3140c900101d859fe68742a0cc1796c2c7f40882d75f4befe0ff22afca9d",
@@ -195,12 +195,13 @@
     "JULIA/benchmark_models.py": "235f5cb1054dc970bce7c4857a035ce63a37142de9470ea2d77ccfa6d2551d6b",
     "JULIA/tests/test_ui.py": "bb656be766934243fd11f135711a3957736421dcdf6025f61597dd2961d6dd5f",
     "JULIA/tests/test_benchmark.py": "b2fb20f9ac7a3ec9f0085058d6c03bf669c01cead5cc72fd371d8af4dafd4f54",
-    "JULIA/crear-deb.sh": "87936ac4d8588e9bf4e6e99bd4a57e48876a8822e3ff485492bc751646f08cc5",
+    "JULIA/crear-deb.sh": "4dbfba449d647c9073bd8c78f0fcc4d141f059ea945050427984cd67a9926102",
     "JULIA/rust-toolchain.toml": "225350bd2d520f72e572834fd2615b1237ffe6eaf7b0f1fe59097444ae91f1cc",
-    "scripts/ci/check_sdd.py": "8f56b2fb97289dd316b28283526e0d5204a6264cbd3819db1cbad58ed1f22d45",
-    "scripts/ci/check_docs.py": "de2526d1d354a3236fd50a1c39890313a5f99d1a9848e3e4d0bf3d149f631ad7",
-    "scripts/ci/check_deb_sdd.py": "0addbe9783010457f33817aaef945a4f14d24678614502c678aecea3bc06b0fd",
+    "scripts/ci/check_sdd.py": "eadee4384b51ededf8136d1ef2d23f2755a975c8e9ef4f59cb57f7e0a286cb97",
+    "scripts/ci/check_docs.py": "b35b0a1818f9dba93be2c36bcfc1d6233b95fc1988febbe18082031c49f76c5e",
+    "scripts/ci/check_deb_sdd.py": "c34bd8d2338a6fd49c6f05276d54ac4f7a064e3ee8de2b449bb5da83daa747db",
     "scripts/ci/check_catalog_hf.py": "57a6be8437ea79e1f0428a2425ef939f8df7f3a0802572865067230e892347b9",
+    "scripts/ci/run_model_smoke.py": "ab81f0eccf28b61385fa97036022e43b51ebac9e59544f9c0b9affad5f0a29a6",
     "scripts/ci/check-docs.sh": "b5bb8fbff6611ac9f913cb09a36bafd201b4a6b0970c46fa950cc516bc878901",
     "scripts/ci/verify.sh": "757b3dd8e1c7121082699808670c01ea10697433f97ac59c6b50ef4029d9bcf6",
     ".github/workflows/ci.yml": "d426409dac9a2108cead7917746c7454e28d9c3edae4c924a7f5430cdc0cb1d7",

@@ -147,6 +147,12 @@ fn piece_len_or_needed(n: i32) -> std::result::Result<usize, usize> {
     }
 }
 
+/// Decode the complete byte stream of a response. Token pieces are joined
+/// before this call so a UTF-8 character split across tokens stays valid.
+fn decode_piece_bytes(bytes: &[u8]) -> String {
+    String::from_utf8_lossy(bytes).to_string()
+}
+
 /// True for KV-cache types that are not full-precision floats. llama.cpp
 /// requires flash attention to be enabled for a quantized V cache, and the
 /// TurboQuant fork additionally auto-enables it for the `turbo*` codecs.
@@ -442,6 +448,13 @@ impl LlamaContext {
     }
 
     pub fn detokenize(&self, token: i32) -> Result<String> {
+        Ok(String::from_utf8_lossy(&self.detokenize_bytes(token)?).to_string())
+    }
+
+    /// Return the raw bytes of a token piece. A UTF-8 character can be split
+    /// across consecutive tokens, so callers that build a response must join
+    /// the bytes before decoding instead of converting each piece separately.
+    pub fn detokenize_bytes(&self, token: i32) -> Result<Vec<u8>> {
         unsafe {
             let mut buffer: Vec<u8> = vec![0; 256];
             let n = llama_token_to_piece(
@@ -456,7 +469,7 @@ impl LlamaContext {
             match piece_len_or_needed(n) {
                 Ok(len) => {
                     buffer.truncate(len);
-                    Ok(String::from_utf8_lossy(&buffer).to_string())
+                    Ok(buffer)
                 }
                 Err(needed) => {
                     // Token piece was larger than 256 bytes; retry with the
@@ -473,7 +486,7 @@ impl LlamaContext {
                     match piece_len_or_needed(n) {
                         Ok(len) => {
                             buffer.truncate(len);
-                            Ok(String::from_utf8_lossy(&buffer).to_string())
+                            Ok(buffer)
                         }
                         Err(_) => {
                             anyhow::bail!("llama_token_to_piece retry failed for token {}", token)
@@ -559,7 +572,7 @@ impl LlamaContext {
         self.decode(&mut tokens)
             .context("Failed to decode prompt")?;
 
-        let mut output = String::new();
+        let mut output = Vec::new();
         let mut completion_tokens = 0;
         // The sampler (including its PRNG state) must live for the complete
         // response, rather than being reset to the same seed at every token.
@@ -572,16 +585,19 @@ impl LlamaContext {
             }
             completion_tokens += 1;
             let piece = self
-                .detokenize(token)
+                .detokenize_bytes(token)
                 .context(format!("Failed to detokenize token at position {}", i))?;
-            output.push_str(&piece);
+            // llama.cpp may split one UTF-8 character across tokens. Join the
+            // raw bytes and decode once so `ñ`, `ü`, CJK and emoji are not
+            // replaced by U+FFFD in the middle of the response.
+            output.extend_from_slice(&piece);
 
             let mut single = [token];
             self.decode(&mut single)
                 .context(format!("Failed to decode token at position {}", i))?;
         }
 
-        Ok((output, completion_tokens))
+        Ok((decode_piece_bytes(&output), completion_tokens))
     }
 
     pub fn n_ctx(&self) -> u32 {
@@ -731,6 +747,15 @@ mod tests {
         // Negative → buffer too small; need the absolute value of bytes.
         assert_eq!(piece_len_or_needed(-300), Err(300));
         assert_eq!(piece_len_or_needed(-1), Err(1));
+    }
+
+    #[test]
+    fn decode_piece_bytes_joins_split_utf8() {
+        let mut bytes = Vec::new();
+        bytes.extend_from_slice(&[0xC3]); // first byte of ñ
+        bytes.extend_from_slice(&[0xB1]); // second byte of ñ
+        bytes.extend_from_slice("andú".as_bytes());
+        assert_eq!(decode_piece_bytes(&bytes), "ñandú");
     }
 
     #[test]

@@ -1,5 +1,5 @@
 
-running 444 tests
+running 445 tests
 test agent::tests::batch_result_construction ... ok
 test agent::tests::debug_state_toggles_independently_of_rag_results ... ok
 test agent::tests::ingest_file_nonexistent ... ok
@@ -235,6 +235,7 @@ test languages_catalog::tests::strip_html_simple ... ok
 test languages_catalog::tests::strip_html_two_lone_ampersands ... ok
 test languages_catalog::tests::strip_html_unclosed_tag ... ok
 test llama::context::tests::batch_override_only_reduces_the_default_and_respects_context ... ok
+test llama::context::tests::decode_piece_bytes_joins_split_utf8 ... ok
 test llama::context::tests::gemma_template_merges_system_and_formats_turns ... ok
 test llama::context::tests::is_valid_kv_cache_type_accepts_known_rejects_unknown ... ok
 test llama::context::tests::kv_cache_type_known_names ... ok
@@ -445,7 +446,7 @@ test web_fetcher::tests::web_fetcher_rejects_too_large ... ok
 test web_fetcher::tests::web_fetcher_retry_eventually_fails ... ok
 test web_fetcher::tests::web_fetcher_timeout_short ... ok
 
-test result: ok. 444 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 173.11s
+test result: ok. 445 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 174.57s
 
 
 running 0 tests
@@ -466,7 +467,7 @@ test self_test_flag_runs_full_smoke_suite ... ok
 test verify_alias_behaves_like_self_test ... ok
 test version_flag_prints_version_and_exits ... ok
 
-test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 5.96s
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 5.90s
 
 
 running 128 tests
@@ -599,7 +600,7 @@ test web_fetcher_high_rate_limit ... ok
 test web_fetcher_zero_rate_limit ... ok
 test writer_config_defaults_correct ... ok
 
-test result: ok. 128 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 38.07s
+test result: ok. 128 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 38.65s
 
 
 running 6 tests
@@ -610,7 +611,7 @@ test legacy_config_without_kv_fields_loads ... ok
 test read_conversation_history_does_not_panic_on_multibyte ... ok
 test read_conversation_history_keeps_short_messages_whole ... ok
 
-test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 3.82s
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 3.85s
 
 
 running 4 tests
@@ -619,14 +620,14 @@ test feed_ingests_entries_from_local_server ... ok
 test fetch_ingests_html_from_local_server ... ok
 test fetch_rejects_oversized_response ... ok
 
-test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 7.27s
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 7.14s
 
 
 running 2 tests
 test full_writer_cycle ... ok
 test memvid_core_version_is_compatible ... ok
 
-test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.87s
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.89s
 
 
 running 0 tests
@@ -678,6 +679,14 @@ warning: unused variable: `writer`
     |             ^^^^^^^^^^ help: if this is intentional, prefix it with an underscore: `_writer`
 
 warning: `aten-ia` (lib test) generated 5 warnings (run `cargo fix --lib -p aten-ia --tests` to apply 5 suggestions)
+warning: unused variable: `index`
+    --> tests/functional.rs:1530:9
+     |
+1530 |     let index = KnowledgeIndex::load(dir.path()).unwrap();
+     |         ^^^^^ help: if this is intentional, prefix it with an underscore: `_index`
+     |
+     = note: `#[warn(unused_variables)]` (part of `#[warn(unused)]`) on by default
+
 warning: fields `batch_size` and `segment_max_bytes` are never read
   --> tests/writer_integration.rs:9:5
    |
@@ -690,17 +699,9 @@ warning: fields `batch_size` and `segment_max_bytes` are never read
    |
    = note: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default
 
-warning: unused variable: `index`
-    --> tests/functional.rs:1530:9
-     |
-1530 |     let index = KnowledgeIndex::load(dir.path()).unwrap();
-     |         ^^^^^ help: if this is intentional, prefix it with an underscore: `_index`
-     |
-     = note: `#[warn(unused_variables)]` (part of `#[warn(unused)]`) on by default
-
-warning: `aten-ia` (test "writer_integration") generated 1 warning
 warning: `aten-ia` (test "functional") generated 1 warning (run `cargo fix --test "functional" -p aten-ia` to apply 1 suggestion)
-    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.23s
+warning: `aten-ia` (test "writer_integration") generated 1 warning
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.46s
      Running unittests src/lib.rs (target/debug/build/aten-ia/cb55604d4679de25/out/memvid_agent_core-cb55604d4679de25)
      Running unittests src/main.rs (target/debug/build/aten-ia/80a764cc878d0680/out/aten_ia-80a764cc878d0680)
      Running tests/api_server.rs (target/debug/build/aten-ia/aadf98603bd0ff60/out/api_server-aadf98603bd0ff60)

@@ -721,7 +721,7 @@ Compila el backend debug si hace falta y ejecuta la interfaz con el backend loca
 4. Calcula dependencias con `dpkg-shlibdeps`.
 5. Genera el control, los `md5sums` y el `.deb`.
 6. Comprueba que el paquete incluye el SDD, el plan de pruebas, el manifiesto,
-   el informe de integración, `julia-benchmark` y `julia.py`.
+   el informe de integración, `julia-benchmark`, `julia-smoke` y `julia.py`.
 7. Escribe el SHA-256 junto al paquete.
 
 El paquete es `julia-voz_<versión>_amd64.deb`. Las dependencias CUDA (`libcuda1`, `libcublas12`, `libcudart12`) son **recommends**, no dependencias obligatorias: el paquete se puede instalar en equipos sin NVIDIA y usar CPU.
@@ -799,6 +799,18 @@ python3 benchmark_models.py --backend target/debug/julia-backend \
 ```
 
 El `.deb` reconstruido instala el mismo programa como `julia-benchmark`; usa como `--backend` la ruta completa de `/usr/lib/julia/julia-backend-avx2` o del backend CUDA. Para CUDA, selecciona su binario e indica `--gpu-layers 10` o las capas que quepan. Para probar TurboQuant, añade por ejemplo `--kv-k f16 --kv-v turbo3 --batch 128`. La prueba usa un directorio temporal, no descarga modelos y mide la ruta de completado sin RAG ni herramientas. El JSON conserva hashes, configuración, hardware, respuestas y fallos; el archivo de salida no se sobrescribe. La tasa divide los tokens generados por el tiempo de procesar el prompt y generar la respuesta, no mide solo la decodificación. La capacidad CUDA y las capas solicitadas no demuestran por sí solas cuántas capas se colocaron realmente en la GPU. Las comparaciones y el estado de cada modelo están en el [SDD y plan de pruebas](docs/SDD-COMPATIBILIDAD-Y-BENCHMARK.md).
+
+Para un smoke T3 real (dos turnos, UTF-8, proyecto/RAG, `code`, `title` y `plan`):
+
+```bash
+python3 scripts/ci/run_model_smoke.py \\
+  --backend /usr/lib/julia/julia-backend-avx2 \\
+  --model "$HOME/.local/share/julia/models/gemma3-4b.gguf" \\
+  --output /tmp/t3-gemma.json
+```
+
+No evalúa calidad ni EOG; falla si un evento falta, está vacío o contiene U+FFFD.
+El paquete instala el mismo programa como `julia-smoke`; usa como `--backend` el binario instalado.
 
 ---
 

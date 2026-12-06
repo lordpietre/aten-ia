@@ -56,6 +56,106 @@ def validate_catalog(catalog, plan):
     return len(ids)
 
 
+LICENSE_LABELS = {
+    "apache-2.0": "HF: Apache-2.0",
+    "other": "HF: other (revisar)",
+    "llama3.2": "HF: Llama 3.2",
+    "llama2": "HF: Llama 2",
+    "mit": "HF: MIT",
+    "gemma": "HF: Gemma",
+    None: "HF: no declarada",
+}
+
+
+def license_label(license_id):
+    return LICENSE_LABELS.get(license_id, f"HF: {license_id}")
+
+
+T3_ACTIONS = {"ready", "chat", "project", "code", "title", "plan"}
+
+
+def validate_t3_evidence(catalog, evidence_dir):
+    hashes = {entry["sha256"] for entry in catalog}
+    files = sorted(evidence_dir.glob("t3-*.json"))
+    if not files:
+        raise ValueError("No hay evidencia T3")
+    for path in files:
+        data = json.loads(path.read_text())
+        if data.get("schema_version") != 1 or data.get("status") != "ok":
+            raise ValueError(f"Evidencia T3 no aprobada: {path.name}")
+        if data.get("errors"):
+            raise ValueError(f"Evidencia T3 con errores: {path.name}")
+        for field in ("backend_sha256", "model_sha256"):
+            if not isinstance(data.get(field), str) or not SHA256_RE.fullmatch(
+                data[field]
+            ):
+                raise ValueError(f"Evidencia T3 sin {field}: {path.name}")
+        if data["model_sha256"] not in hashes:
+            raise ValueError(f"Modelo T3 fuera del catálogo: {path.name}")
+        steps = data.get("steps") or []
+        actions = {step.get("action") for step in steps}
+        missing = T3_ACTIONS - actions
+        if missing:
+            raise ValueError(
+                f"Evidencia T3 incompleta ({', '.join(sorted(missing))}): {path.name}"
+            )
+        if sum(step.get("action") == "chat" for step in steps) < 3:
+            raise ValueError(f"Evidencia T3 sin tres turnos: {path.name}")
+        for step in steps:
+            if step.get("action") == "ready":
+                continue
+            if not step.get("ok"):
+                raise ValueError(f"Paso T3 fallido en {path.name}: {step.get('action')}")
+            if step.get("utf8_ok") is not True:
+                raise ValueError(f"UTF-8 T3 no verificado en {path.name}")
+    return len(files)
+
+
+def validate_hf_evidence(catalog, plan, evidence_path):
+    data = json.loads(evidence_path.read_text())
+    if data.get("schema_version") != 1:
+        raise ValueError("Evidencia HF con schema_version distinto de 1")
+    if data.get("status") != "ok":
+        raise ValueError("Evidencia HF no aprobada")
+    if data.get("checked") != len(catalog) or data.get("ok") != len(catalog):
+        raise ValueError("Evidencia HF no cubre los 21 modelos")
+    if not isinstance(data.get("scope"), str) or not data["scope"].strip():
+        raise ValueError("Evidencia HF sin alcance")
+    entries = {}
+    for entry in data.get("entries") or []:
+        model_id = entry.get("id")
+        if model_id in entries:
+            raise ValueError(f"Evidencia HF duplicada: {model_id}")
+        entries[model_id] = entry
+    if set(entries) != {entry["id"] for entry in catalog}:
+        raise ValueError("Evidencia HF con IDs distintos del catálogo")
+    rows = {}
+    for line in plan.splitlines():
+        parts = line.split("|")
+        if len(parts) != 7:
+            continue
+        cells = [cell.strip() for cell in parts[1:-1]]
+        model_id = cells[0].strip("`")
+        if model_id in entries:
+            rows[model_id] = cells
+    for entry in catalog:
+        model_id = entry["id"]
+        hf = entries[model_id]
+        if hf.get("status") != "ok":
+            raise ValueError(f"Evidencia HF fallida: {model_id}")
+        if hf.get("sha256_hf") != entry["sha256"]:
+            raise ValueError(f"SHA-256 HF distinto del catálogo: {model_id}")
+        if hf.get("size_mb_hf") != entry["size_mb"]:
+            raise ValueError(f"Tamaño HF distinto del catálogo: {model_id}")
+        row = rows.get(model_id)
+        if row is None:
+            raise ValueError(f"Fila SDD ausente: {model_id}")
+        expected = license_label(hf.get("license"))
+        if row[4] != expected:
+            raise ValueError(f"Licencia SDD desactualizada: {model_id}")
+    return len(rows)
+
+
 def validate_manifest(manifest, evidence):
     for field in ("created_at", "platform", "checks", "source_sha256", "passed"):
         if field not in manifest:
@@ -176,10 +276,19 @@ def validate(root, strict_sources=False):
     plan = (root / "JULIA/docs/PLAN-PRUEBAS-Y-TRAZABILIDAD.md").read_text()
     sdd = (root / "JULIA/docs/SDD-COMPATIBILIDAD-Y-BENCHMARK.md").read_text()
     models = validate_catalog(catalog, plan)
+    for number in range(1, 12):
+        if f"RF-{number:02}" not in sdd:
+            raise ValueError(f"Falta RF-{number:02} en el SDD")
+    licenses = validate_hf_evidence(
+        catalog, plan, evidence / "catalogo-hf-verificacion.json"
+    )
+    t3_models = validate_t3_evidence(catalog, evidence)
     evidence_files = validate_references(evidence, manifest, plan + "\n" + sdd)
     return {
         "logs": len(checks),
         "models": models,
+        "licenses": licenses,
+        "t3_models": t3_models,
         "integration_cases": len(cases),
         "evidence_files": evidence_files,
         "sources": len(manifest["source_sha256"]),
@@ -261,6 +370,39 @@ def self_test(root):
                 "Matriz SDD desactualizada: gemma3-4b",
                 stale_matrix,
                 lambda: plan_path.write_text(plan_text),
+            )
+        )
+
+        def stale_license():
+            plan_path.write_text(
+                plan_text.replace("| HF: Apache-2.0 |", "| Pendiente |", 1)
+            )
+
+        cases.append(
+            _expect_failure(
+                tmp,
+                "licencia obsoleta rechazada",
+                "Licencia SDD desactualizada: smollm2-360m",
+                stale_license,
+                lambda: plan_path.write_text(plan_text),
+            )
+        )
+
+        t3_path = next(evidence.glob("t3-*.json"))
+        t3_text = t3_path.read_text()
+
+        def failed_t3():
+            data = json.loads(t3_text)
+            data["status"] = "failed"
+            t3_path.write_text(json.dumps(data))
+
+        cases.append(
+            _expect_failure(
+                tmp,
+                "T3 fallido rechazado",
+                "Evidencia T3 no aprobada",
+                failed_t3,
+                lambda: t3_path.write_text(t3_text),
             )
         )
 

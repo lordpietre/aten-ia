@@ -38,7 +38,7 @@ flowchart LR
 | ID | Hallazgo | Evidencia e impacto | Estado |
 |---|---|---|---|
 | H-01 | Las dos entradas Gemma usaban `chatml`. También había asignaciones genéricas para otras familias. | Antes del cambio, Gemma 3 cargó en CPU y devolvió repetidamente `<|im_start|>` en lugar de una respuesta. Su GGUF contiene una plantilla con `<start_of_turn>`. | Corregido para las entradas del catálogo mediante `auto`; compatibilidad individual pendiente. |
-| H-02 | Gemma 3 en CUDA y contexto 8192 fallaba al crear la caché. | Con K/V `f16`, 999 capas solicitadas y 4 GiB de VRAM, falló una reserva de 928 MiB para KV: [evidencia](evidencias/gemma3-cuda-8192.json). | Diagnóstico detallado incorporado; ajustar contexto, capas, lote o hardware sigue siendo necesario. |
+| H-02 | Gemma 3 en CUDA y contexto 8192 fallaba al crear la caché. | Con K/V `f16`, 999 capas solicitadas y 4 GiB de VRAM, falló una reserva de 928 MiB para KV: [evidencia](evidencias/gemma3-cuda-8192.json). | Diagnóstico detallado incorporado. Pruebas nuevas: Qwen 2.5 1.5B completó T3 con 4 capas CUDA; Gemma 3 y Llama 3.2 3B agotaron VRAM con 2 capas. Ajustar contexto, capas, lote o hardware sigue siendo necesario. |
 | H-03 | TurboQuant no implica un límite de 1024 tokens. | Con K=`f16`, V=`turbo3`, contexto 8192 y lote 128, Gemma 3 produjo una respuesta en [CPU](evidencias/gemma3-cpu-turbo3-8192.json) y [CUDA](evidencias/gemma3-cuda-turbo3-8192-lote128.json); una [petición CUDA con 10 capas](evidencias/gemma3-cuda-turbo3-final-1800-10capas.json) tenía 1800 tokens de entrada. | Verificado para esa combinación concreta; no extrapolar a todos los modelos ni GPU. |
 | H-04 | El contexto 8192 con TurboQuant y lote predeterminado tampoco cabía íntegramente en la GPU. | Con V=`turbo3` y 999 capas, falló una reserva de 2068 MiB del búfer de cálculo: [evidencia](evidencias/gemma3-cuda-turbo3-8192.json). Con 10 capas hubo un aborto en inferencia: [evidencia](evidencias/gemma3-cuda-turbo3-8192-10capas.json). | Se puede reducir el lote mediante `ATEN_N_BATCH`; no se ha demostrado que corrija todas las combinaciones. |
 | H-05 | El callback de llama.cpp descartaba detalles de error. | El fallo se mostraba solo como `Failed to create context`. | Se capturan errores y se adjuntan al fallo; también se escriben en stderr para abortos nativos. GTK conserva el final de stderr y lo muestra si el proceso termina con error; probado con un aborto simulado. |
@@ -46,7 +46,8 @@ flowchart LR
 | H-07 | Originalmente, las 21 entradas tenían `sha256: null` y apuntaban a `main`. | El verificador solo puede comprobar el magic `GGUF` si falta hash. Se consultaron revisión, tamaño y SHA-256 en la [API de Hugging Face](evidencias/catalogo-hf-metadatos.json) y se repitieron 21/21 con [verificación automatizada](evidencias/catalogo-hf-verificacion.json). | Las 21 URLs fijan revisión y hash publicado; revisión, tamaño y SHA-256 LFS coinciden con la API. Gemma 3 y Llama 3.2 3B coinciden además con los archivos locales. Falta descargar y comprobar los demás localmente y revisar los términos de cada licencia. Una configuración antigua conserva su hash anterior. |
 | H-08 | Había dos rutas de descarga con garantías diferentes y un temporal compartido por destino. | La ruta del catálogo escribía directamente en el destino; la otra eliminaba `model.part` al comenzar, interfiriendo con otros intentos. | Corregido: ruta común, temporal exclusivo, publicación sin sobrescritura, checksum/firma y pruebas de cancelación, concurrencia y ENOSPC inyectado. Véase §5.5. |
 | H-09 | La documentación y CI de producto no coincidían con el árbol real. | El README mencionaba un `build.yml` inexistente. | README corregido; CI de GitHub/Gitea ampliada con Python y backend JULIA. Pendiente ejecución remota y automatización de empaquetado/GPU. |
-| H-10 | La mayoría de las pruebas no cargan un modelo real. | Las suites de Rust emplean `LlamaContext::null()` y las de escritorio omiten elementos ausentes. | Añadidas pruebas reales manuales y ejecutor reproducible; falta matriz automatizada con GGUF. |
+| H-10 | La mayoría de las pruebas no cargan un modelo real. | Las suites de Rust emplean `LlamaContext::null()` y las de escritorio omiten elementos ausentes. | Añadidas pruebas reales manuales y ejecutor reproducible; T3 CPU automatizado en tres modelos; falta matriz con GGUF y GPU. |
+| H-11 | La decodificación token a token insertaba U+FFFD cuando un carácter UTF-8 se repartía entre tokens. | El primer smoke T3 de Llama 3.2 3B y Qwen 2.5 1.5B produjo `��andú` en lugar de `ñandú`. | Corregido: `detokenize_bytes` acumula bytes y decodifica una vez al final. Los T3 de Gemma 3, Llama 3.2 3B y Qwen 2.5 1.5B devuelven `pingüino, ñandú, 日本語`. Quedan emojis y otros cortes por probar. |
 
 El texto de error exacto aportado por el usuario no estaba disponible durante esta investigación. Las pruebas reproducen fallos concretos de este equipo, no prueban que toda incidencia anterior tuviera la misma causa.
 
@@ -56,7 +57,7 @@ El texto de error exacto aportado por el usuario no estaba disponible durante es
 |---|---|---|
 | RF-01 | Selección y migración | Mantener ruta del GGUF existente y datos al seleccionar; las configuraciones antiguas de catálogo con sus plantillas predeterminadas se interpretan como `auto` en ejecución. Test unitario realizado. |
 | RF-02 | Plantilla de modelo | En `auto`, usar la plantilla de metadatos reconocida por el llama.cpp incluido, añadir BOS según vocabulario y fallar si falta o no se reconoce. Gemma/Qwen/Llama locales probados; resto pendiente. |
-| RF-03 | Salida | Generar sin marcadores de formato visibles en casos de prueba, con sistema, historial y final de turno adecuados. Prueba real corta en tres familias; historial y herramientas por familia pendientes. |
+| RF-03 | Salida | Generar sin marcadores de formato visibles en casos de prueba, con sistema, historial y final de turno adecuados. T3 CPU automatizado en Gemma 3, Llama 3.2 3B y Qwen 2.5 1.5B con dos turnos, UTF-8, RAG, code/title/plan. Historial/herramientas por familia y EOG automático pendientes. |
 | RF-04 | Memoria insuficiente | Mostrar causa, contexto y capas solicitadas; no marcar como resultado válido un error o aborto. Fallos reproducidos; presentación de aborto nativo en GTK pendiente. |
 | RF-05 | CPU y CUDA | Declarar capacidad del backend y capas solicitadas; evitar convertir silenciosamente un resultado fallido de GPU en un resultado CPU. La cantidad realmente descargada aún no se instrumenta. |
 | RF-06 | Caché y lotes | Aceptar tipos KV configurables y un lote inferior al predeterminado sin cambiar el contexto. Probado `f16/turbo3`, 8192 y lote 128 en Gemma 3. |
@@ -158,12 +159,12 @@ bloqueos obsoletos. No se implementa reanudación ni deduplicación del tráfico
 | T0: estático | Formato, compilación bloqueada, lint, esquema del catálogo y configuración anterior. | Rust y Python locales; repetir en CI. |
 | T1: unitario | Plantilla Gemma con sistema e historial; plantilla desconocida; BOS; `manual:`; migración; fallo de memoria; tamaños de lote; sampler greedy; recuento; errores y muestra incompleta. | Pruebas añadidas; algunos casos de tokenización y métricas requieren GGUF real. |
 | T2: integración | Cambio de modelo existente, reinicio, descarga parcial/cancelada/checksum, permisos, bloqueo y persistencia; JSON `ready`/`error`. | Descarga común, checksum, longitud, cancelación, concurrencia y publicación probados con HTTP local; recuperación real de abortos pendiente. |
-| T3: real por modelo | SHA y revisión exactos; cargar, una respuesta, dos turnos, prompt con RAG, code/title/plan y caracteres UTF-8; verificar marcadores y EOG. | Tres archivos locales en CPU; Gemma 3 en CUDA. Matriz completa pendiente. |
-| T4: recursos | CPU genérica/AVX2, CUDA con memoria suficiente/insuficiente, sin driver, contextos cortos y largos, KV y batch configurables. | K2200 probado en casos documentados; otras GPU y arquitecturas pendientes. |
+| T3: real por modelo | SHA y revisión exactos; cargar, una respuesta, dos turnos, prompt con RAG, code/title/plan y caracteres UTF-8; verificar marcadores y EOG. | T3 CPU automatizado en Gemma 3, Llama 3.2 3B y Qwen 2.5 1.5B con hashes de catálogo; Gemma 3 en CUDA; matriz completa y T4 pendientes. |
+| T4: recursos | CPU genérica/AVX2, CUDA con memoria suficiente/insuficiente, sin driver, contextos cortos y largos, KV y batch configurables. | K2200 probado: Qwen 2.5 1.5B con 4 capas CUDA completó T3; Gemma 3 y Llama 3.2 3B fallaron con OOM a 2 capas. Otras GPU y arquitecturas pendientes. |
 | T5: producto | Selección GTK, descarga real, reinicio, voz y sandbox, instalación limpia `.deb`, actualización y conservación de datos. | No repetido de extremo a extremo en esta intervención. |
 | T6: rendimiento/calidad | Warm-up, varias repeticiones, muestras fijadas, mediana/dispersión, RAM/VRAM pico, prefill, decode y evaluación de respuestas. | Script inicial implementado; protocolo y métricas adicionales pendientes. |
 
-Matriz de catálogo: `gemma3-4b` y `llama-3.2-3b` tienen **smoke de archivos locales cuyo SHA-256 coincide** con la revisión publicada; `qwen2.5-1.5b` tiene smoke de otra conversión de la misma familia, con hash distinto del catálogo. Ninguno ha completado T3/T4 íntegros. No hay certificación de los otros 18: `smollm2-360m`, `qwen2.5-coder-0.5b`, `qwen2.5-coder-1.5b`, `qwen2.5-0.5b`, `qwen2.5-3b`, `smollm3-3b`, `phi4-mini`, `qwen3-4b`, `qwen3.5-4b`, `llama-3.2-1b`, `minicpm3-4b`, `deepseek-coder-6.7b`, `qwen2.5-coder-7b`, `qwen3-8b`, `mistral-7b`, `codellama-7b`, `phi4-14b` y `gemma2-9b`. Para considerar una fila certificada se necesitan identificador, URL con revisión fija, SHA-256, licencia, backend, pruebas T3/T4 y resultado reproducible.
+Matriz de catálogo: `gemma3-4b`, `llama-3.2-3b` y `qwen2.5-1.5b` tienen **T3 CPU automatizado** y un archivo local cuyo SHA-256 coincide con la revisión publicada; sus evidencias incluyen dos turnos, UTF-8, RAG, `code`, `title` y `plan`. Qwen 2.5 1.5B tiene además T4 parcial con 4 capas CUDA; Gemma 3 y Llama 3.2 3B agotaron VRAM a 2 capas. Ninguno completa T4/GPU. No hay certificación de los otros 18: `smollm2-360m`, `qwen2.5-coder-0.5b`, `qwen2.5-coder-1.5b`, `qwen2.5-0.5b`, `qwen2.5-3b`, `smollm3-3b`, `phi4-mini`, `qwen3-4b`, `qwen3.5-4b`, `llama-3.2-1b`, `minicpm3-4b`, `deepseek-coder-6.7b`, `qwen2.5-coder-7b`, `qwen3-8b`, `mistral-7b`, `codellama-7b`, `phi4-14b` y `gemma2-9b`. Para considerar una fila certificada se necesitan identificador, URL con revisión fija, SHA-256, licencia, backend, pruebas T3/T4 y resultado reproducible.
 
 ## 7. Evidencias y resultados observados
 
@@ -181,8 +182,10 @@ Equipo: Intel Xeon E5-2650 v4, ~15,5 GiB RAM, Linux x86-64 y Quadro K2200 de 409
 | URLs | 21/21 respondieron 302 a HEAD sin seguir redirecciones en el momento de la comprobación. | [JSON](evidencias/catalogo-head.json) |
 | Identidad de archivos | Metadatos de 21 archivos, publicados por Hugging Face; coincidencia local para Gemma 3 y Llama 3.2 3B. | [JSON de metadatos](evidencias/catalogo-hf-metadatos.json) |
 | Catálogo frente a la API de Hugging Face | 21/21 revisiones, tamaños y SHA-256 LFS coinciden; licencias declaradas registradas para revisión. No se descargaron pesos ni se ejecutó inferencia. | [JSON de verificación](evidencias/catalogo-hf-verificacion.json) |
+| T3 CPU automatizado, tres modelos | Gemma 3, Llama 3.2 3B y Qwen 2.5 1.5B, hashes de catálogo, backend AVX2 del paquete, contexto 2048, K/V `f16`, 4 hilos. Dos turnos, `pingüino, ñandú, 日本語`, proyecto/RAG, `code`, `title` y `plan`; sin U+FFFD. No evalúa calidad ni EOG. | [Gemma 3](evidencias/t3-gemma3-cpu-2026-12-06.json), [Llama 3.2 3B](evidencias/t3-llama-3.2-3b-cpu-2026-12-06.json), [Qwen 2.5 1.5B](evidencias/t3-qwen2.5-1.5b-cpu-2026-12-06.json) |
+| T4 parcial CUDA, Qwen 2.5 1.5B | 4 capas GPU, contexto 1024, lote 64, K/V `f16`; T3 completo con backend CUDA y pico RSS del proceso hijo 1,25 GiB. Gemma 3 y Llama 3.2 3B agotaron VRAM con 2 capas. | [Qwen CUDA](evidencias/t3-qwen2.5-1.5b-cuda-4capas-2026-12-06.json), [Gemma OOM](evidencias/cuda-oom-gemma3-2capas-2026-12-06.json), [Llama OOM](evidencias/cuda-oom-llama-3.2-3b-2capas-2026-12-06.json) |
 | `.deb` extraído sin instalar | El ejecutor y el SDD están presentes; el backend CUDA generó con Gemma 3/TurboQuant y el genérico con SmolLM2 135M. Respuestas cortas, sin evaluación de calidad. | [CUDA](evidencias/paquete-cuda-turbo3.json), [CPU genérico](evidencias/paquete-cpu-generico.json) |
-| `.deb` reconstruido, reinstalado y probado | `julia-benchmark` del sistema usó el backend AVX2 instalado con Gemma 3 en CPU, contexto 1024, KV `f16`, 34 tokens de prompt y respuesta `Listo.` de 3 tokens. El paquete incluye SDD, plan, manifiesto e informe de integración; sus hashes coinciden con el árbol. SHA-256 final: `213650e35d3c…`. | [JSON](evidencias/paquete-sdd-2026-12-06.json) |
+| `.deb` reconstruido, reinstalado y probado | `julia-benchmark` del sistema usó el backend AVX2 instalado con Gemma 3 en CPU, contexto 1024, KV `f16`, 34 tokens de prompt y respuesta `Listo.` de 3 tokens. El paquete incluye SDD, plan, manifiesto e informe de integración; sus hashes coinciden con el árbol. El SHA-256 vigente está en el `.sha256` junto al paquete. | [JSON](evidencias/paquete-sdd-2026-12-06.json) |
 
 Las tasas son exploratorias, con un único prompt y diferencias de backend/condiciones entre pruebas; no sirven como clasificación definitiva de modelos ni como comparación controlada CPU/GPU. Los hashes, tiempos y respuestas completas están en cada archivo. El uso de `git_dirty: true` indica que no se trataba de binarios construidos exclusivamente desde el commit base.
 
@@ -239,7 +242,7 @@ y no interpretar el manifiesto como certificación de los 21 modelos.
 ## 10. Riesgos y límites pendientes
 
 - Las plantillas de llama.cpp se detectan por patrones; modelos nuevos, conversiones antiguas sin metadatos y roles de herramientas requieren pruebas específicas. El modo manual puede producir salida incorrecta si se elige mal.
-- La generación token a token convierte cada fragmento a texto; conviene probar caracteres UTF-8 repartidos entre tokens y acumular bytes antes de decodificar si aparecen sustituciones.
+- La generación acumulaba fragmentos token a token y sustituía caracteres UTF-8 partidos por U+FFFD. Se corrigió acumulando bytes y decodificando al final; los T3 de Gemma 3, Llama 3.2 3B y Qwen 2.5 1.5B devuelven `pingüino, ñandú, 日本語`. Queda probar emojis, secuencias divididas en herramientas y modelos no locales.
 - Los resultados `ready` no prueban calidad, carga total de capas a GPU, compatibilidad multimodal ni comportamiento de contextos llenos.
 - Configuraciones antiguas o modelos personalizados sin hash siguen usando una comprobación de cuatro bytes, que no detecta un GGUF truncado que conserve la cabecera. Los hashes publicados del catálogo se contrastaron con la API de Hugging Face, pero no se descargaron todos los archivos para verificarlos localmente.
 - La búsqueda RAG es por palabras; su calidad y la del agente de herramientas no se infieren del benchmark de completado. Los comandos locales y accesos web requieren una revisión de seguridad propia.
@@ -269,9 +272,11 @@ mide rendimiento comparable con los binarios release anteriores.
 
 | Comprobación de esta iteración | Resultado | Evidencia |
 |---|---|---|
-| Suite completa del motor | 590 aprobadas, incluidas 444 de biblioteca; 12 pruebas nuevas | [Log](evidencias/continuacion-sdd/motor-tests.log) |
+| Suite completa del motor | 591 aprobadas, incluidas 445 de biblioteca; 13 pruebas nuevas | [Log](evidencias/continuacion-sdd/motor-tests.log) |
 | Backend JULIA | 4 aprobadas | [Log](evidencias/continuacion-sdd/julia-tests.log) |
 | Python JULIA | 107 ejecutadas, 2 omitidas, ningún fallo | [Log](evidencias/continuacion-sdd/python-tests.log) |
+| T3 CPU real, tres modelos | Dos turnos, `pingüino, ñandú, 日本語`, RAG, code/title/plan; sin U+FFFD | [Gemma 3](evidencias/t3-gemma3-cpu-2026-12-06.json), [Llama 3.2 3B](evidencias/t3-llama-3.2-3b-cpu-2026-12-06.json), [Qwen 2.5 1.5B](evidencias/t3-qwen2.5-1.5b-cpu-2026-12-06.json) |
+| T4 parcial CUDA | Qwen 2.5 1.5B con 4 capas completó T3; Gemma 3 y Llama 3.2 3B fallaron con OOM a 2 capas | [Qwen CUDA](evidencias/t3-qwen2.5-1.5b-cuda-4capas-2026-12-06.json), [Gemma OOM](evidencias/cuda-oom-gemma3-2capas-2026-12-06.json), [Llama OOM](evidencias/cuda-oom-llama-3.2-3b-2capas-2026-12-06.json) |
 | Formato de ambos crates y `git diff --check` | Sin errores | [Informe](evidencias/continuacion-sdd-verificacion.json) |
 | Clippy de biblioteca | Código 0; permanecen advertencias ajenas a esta descarga | [Log](evidencias/continuacion-sdd/motor-clippy.log) |
 | Compilación debug y Gemma 3 real | Carga y respuesta correctas en CPU con TurboQuant | [JSON](evidencias/continuacion-gemma3-cpu-turbo3.json) |
@@ -284,10 +289,10 @@ cifras certifica la compatibilidad completa de los 21 modelos.
 El `.deb` de `dist/sdd-modelos-final/` se reconstruyó en esta sesión con los
 backends genérico, AVX2 y CUDA y se reinstaló en este equipo. Incluye el SDD, el
 plan, el manifiesto y el informe de integración con hashes coincidentes; su smoke
-con el ejecutable del sistema y Gemma 3 está en §7. El SHA-256 del paquete es
-`8a78845ca5c1…`. Esto no certifica los 21 modelos ni sustituye las pruebas en
-otras instalaciones. Los nuevos pasos de CI no se han ejecutado en GitHub ni
-Gitea desde esta sesión.
+con el ejecutable del sistema y Gemma 3 está en §7. El SHA-256 vigente figura en
+`julia-voz_0.1.0_amd64.deb.sha256` junto al paquete. Esto no certifica los 21
+modelos ni sustituye las pruebas en otras instalaciones. Los nuevos pasos de CI
+no se han ejecutado en GitHub ni Gitea desde esta sesión.
 
 ## 13. Integración en la verificación del repositorio
 
@@ -299,11 +304,14 @@ dependencias JULIA en los dos workflows; importa `check_sdd.py` para validar el
 esquema del catálogo (identificadores únicos, URL de Hugging Face con revisión
 fija y archivo GGUF, SHA-256 único y completo, tamaño, contexto y plantilla
 `auto`), los hashes de los logs históricos, los casos de integración, la matriz
-de 21 modelos y la presencia de RF-01…RF-11; y revisa la sintaxis de los scripts
-de empaquetado y `git diff --check`. Además ejecuta el auto-test del validador,
-que debe aceptar el estado actual y rechazar siete fallos inyectados: log
-alterado, matriz obsoleta, URL sin revisión, ID duplicado, requisito ausente,
-manifiesto incompleto y evidencia huérfana. También comprueba el esquema del
+de 21 modelos, la evidencia del catálogo frente a Hugging Face, la correspondencia
+de licencias, la evidencia T3 (acciones, tres turnos, UTF-8 y hashes) y la
+presencia de RF-01…RF-11 tanto en el SDD como en el plan; y
+revisa la sintaxis de los scripts de empaquetado y `git diff --check`. Además
+ejecuta el auto-test del validador, que debe aceptar el estado actual y rechazar
+nueve fallos inyectados: log alterado, matriz obsoleta, licencia obsoleta, URL
+sin revisión, ID duplicado, requisito ausente, manifiesto incompleto, evidencia
+huérfana y T3 fallido. También comprueba el esquema del
 manifiesto y que cada archivo de evidencia esté referenciado por el SDD, el plan
 o un log del manifiesto. En CI se instala `python3-yaml`; si no está disponible,
 la estructura de los workflows se comprueba de forma textual. Los workflows de
@@ -311,7 +319,8 @@ release de GitHub y Gitea ejecutan `check-docs.sh` y
 `check_sdd.py --strict-sources` en la compilación nativa, de modo que el paquete
 no se publica si falla el catálogo, la evidencia o la propia documentación, ni
 si el código cambió sin regenerar la evidencia. `crear-deb.sh` comprueba además que el `.deb` contiene el SDD, el
-plan, el manifiesto, el informe de integración, `julia-benchmark` y `julia.py`.
+plan, el manifiesto, el informe de integración, `julia-benchmark`, `julia-smoke`
+y `julia.py`.
 `scripts/ci/check_deb_sdd.py` verifica sin `sudo` el SHA-256, la extracción, los
 documentos, evidencias, `julia.py` y catálogo frente al árbol, y que los
 backends incluidos sean ELF presentes;

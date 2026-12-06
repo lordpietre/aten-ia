@@ -389,6 +389,7 @@ scripts/ci/check_docs.py         Enlaces, secretos, workflows, evidencias, empaq
 scripts/ci/check_sdd.py          Integridad de evidencias y trazabilidad JULIA
 scripts/ci/check_deb_sdd.py      SDD y binarios dentro del .deb o de /usr
 scripts/ci/check_catalog_hf.py   Revisión, tamaño y SHA-256 en la API de HF
+scripts/ci/run_model_smoke.py    Smoke T3 real por el protocolo JSON
 scripts/ci/record_julia_evidence.py  Regenera logs y manifiesto de JULIA
 scripts/package-deb.sh           Empaquetado .deb + self-test
 scripts/uninstall-deb.sh         Desinstalación completa (datos + paquete)

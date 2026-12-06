@@ -19,6 +19,18 @@
       "detail": "Matriz SDD desactualizada: gemma3-4b"
     },
     {
+      "case": "licencia obsoleta rechazada",
+      "kind": "injected",
+      "passed": true,
+      "detail": "Licencia SDD desactualizada: smollm2-360m"
+    },
+    {
+      "case": "T3 fallido rechazado",
+      "kind": "injected",
+      "passed": true,
+      "detail": "Evidencia T3 no aprobada: t3-qwen2.5-1.5b-cpu-2026-12-06.json"
+    },
+    {
       "case": "URL sin revisión rechazada",
       "kind": "injected",
       "passed": true,

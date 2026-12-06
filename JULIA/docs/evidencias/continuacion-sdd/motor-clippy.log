@@ -13,6 +13,7 @@ help: change this to
     |
 
 warning: `aten-ia` (build script) generated 1 warning
+   Compiling aten-ia v0.3.12 (/home/x/proyectos/aten-ia/memvid-agent-core)
 warning: this `if` statement can be collapsed
    --> src/finetune.rs:162:5
     |
@@ -67,15 +68,15 @@ help: replace it with
     |
 
 warning: this function has too many arguments (8/7)
-   --> src/llama/context.rs:219:5
+   --> src/llama/context.rs:225:5
     |
-219 | /     pub fn init(
-220 | |         model_path: &str,
-221 | |         n_ctx: u32,
-222 | |         n_gpu_layers: u32,
+225 | /     pub fn init(
+226 | |         model_path: &str,
+227 | |         n_ctx: u32,
+228 | |         n_gpu_layers: u32,
 ...   |
-227 | |         temp: f32,
-228 | |     ) -> Result<Self> {
+233 | |         temp: f32,
+234 | |     ) -> Result<Self> {
     | |_____________________^
     |
     = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.100.0/index.html#too_many_arguments
@@ -176,4 +177,4 @@ note: consider initializing the variable with `config::Config { data_dir: root.j
    = note: `#[warn(clippy::field_reassign_with_default)]` on by default
 
 warning: `aten-ia` (lib) generated 10 warnings (run `cargo clippy --fix --lib -p aten-ia -- ` to apply 8 suggestions)
-    Finished `dev` profile [unoptimized + debuginfo] target(s) in 0.23s
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 4.42s

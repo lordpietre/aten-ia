@@ -91,15 +91,15 @@ de licencia, solo que la API no la expone.
 | `qwen2.5-coder-0.5b` | `8c3d7a77d612` | No probado | Pendiente | HF: Apache-2.0 |
 | `qwen2.5-coder-1.5b` | `f530705d4476` | No probado | Pendiente | HF: Apache-2.0 |
 | `qwen2.5-0.5b` | `74a4da8c9fdb` | No probado | Pendiente | HF: Apache-2.0 |
-| `qwen2.5-1.5b` | `1adf0b11065d` | Smoke CPU de otra conversión; hash de catálogo sin probar | Pendiente | HF: Apache-2.0 |
+| `qwen2.5-1.5b` | `1adf0b11065d` | T3 CPU automatizado; hash de catálogo coincide; T3 CUDA con 4 capas | T3 CPU sí; T4 parcial (CUDA 4 capas) | HF: Apache-2.0 |
 | `qwen2.5-3b` | `9c9f56a391a3` | No probado | Pendiente | HF: other (revisar) |
 | `smollm3-3b` | `4de907d2d388` | No probado | Pendiente | HF: Apache-2.0 |
 | `phi4-mini` | `01999f17c39c` | No probado | Pendiente | HF: no declarada |
 | `qwen3-4b` | `2fde00ce69dd` | No probado | Pendiente | HF: no declarada |
 | `qwen3.5-4b` | `00fe7986ff5f` | No probado | Pendiente | HF: Apache-2.0 |
-| `gemma3-4b` | `499603024258` | Smoke exacto CPU/CUDA; V turbo3 y entrada 1800 tokens | Pendiente | HF: no declarada |
+| `gemma3-4b` | `499603024258` | T3 CPU automatizado (2 turnos, UTF-8, RAG, code/title/plan); smoke exacto CPU; CUDA OOM a 2 capas | T3 CPU sí; T4 OOM controlado | HF: no declarada |
 | `llama-3.2-1b` | `1d0e9419ec4e` | No probado | Pendiente | HF: no declarada |
-| `llama-3.2-3b` | `6c99cc00ae91` | Smoke exacto CPU | Pendiente | HF: Llama 3.2 |
+| `llama-3.2-3b` | `6c99cc00ae91` | T3 CPU automatizado; smoke exacto CPU; CUDA OOM a 2 capas | T3 CPU sí; T4 OOM controlado | HF: Llama 3.2 |
 | `minicpm3-4b` | `64913247e927` | No probado | Pendiente | HF: no declarada |
 | `deepseek-coder-6.7b` | `92da6238854f` | No probado | Pendiente | HF: other (revisar) |
 | `qwen2.5-coder-7b` | `1664fccab734` | No probado | Pendiente | HF: Apache-2.0 |
@@ -108,6 +108,18 @@ de licencia, solo que la API no la expone.
 | `codellama-7b` | `0701500c591c` | No probado | Pendiente | HF: Llama 2 |
 | `phi4-14b` | `009aba717c09` | No probado | Pendiente | HF: MIT |
 | `gemma2-9b` | `13b2a7b4115b` | No probado | Pendiente | HF: Gemma |
+
+`gemma3-4b`, `llama-3.2-3b` y `qwen2.5-1.5b` tienen T3 CPU automatizado con
+hash de catálogo coincidente: dos turnos, UTF-8 (`pingüino, ñandú, 日本語`),
+proyecto/RAG, `code`, `title` y `plan`. Qwen 2.5 1.5B también completó el T3 en
+CUDA con 4 capas; Gemma 3 y Llama 3.2 3B agotaron VRAM a 2 capas. Evidencias:
+[Gemma 3 CPU](evidencias/t3-gemma3-cpu-2026-12-06.json),
+[Llama 3.2 3B CPU](evidencias/t3-llama-3.2-3b-cpu-2026-12-06.json),
+[Qwen 2.5 1.5B CPU](evidencias/t3-qwen2.5-1.5b-cpu-2026-12-06.json),
+[Qwen CUDA](evidencias/t3-qwen2.5-1.5b-cuda-4capas-2026-12-06.json),
+[Gemma OOM](evidencias/cuda-oom-gemma3-2capas-2026-12-06.json) y
+[Llama OOM](evidencias/cuda-oom-llama-3.2-3b-2capas-2026-12-06.json). T4 completo
+y los otros 18 modelos siguen pendientes.
 
 Para cerrar una fila ejecutar, como mínimo:
 
@@ -131,7 +143,7 @@ tests/formato de su backend. El motor conserva su suite completa. El job de
 documentación ejecuta `check_sdd.py` a través de `check_docs.py`, que valida el
 esquema del catálogo, los hashes de los logs, los casos de integración, la matriz
 de 21 modelos y la trazabilidad RF-01…RF-11 sin descargar pesos ni ejecutar
-inferencia. También ejecuta un auto-test con siete fallos inyectados para
+inferencia. También ejecuta un auto-test con nueve fallos inyectados para
 comprobar que el validador no acepta evidencias inválidas. La configuración ha
 sido revisada localmente; una ejecución remota sigue pendiente.
 Los workflows de release ejecutan la misma comprobación en la compilación nativa
@@ -159,6 +171,10 @@ git diff --check
 
 # Opcional, requiere red y no descarga pesos:
 python3 scripts/ci/check_catalog_hf.py --output /tmp/catalogo-hf.json
+
+# Opcional, requiere un backend y un GGUF locales (T3 CPU):
+python3 scripts/ci/run_model_smoke.py --backend /usr/lib/julia/julia-backend-avx2 \
+  --model ~/.local/share/julia/models/gemma3-4b.gguf --output /tmp/t3-gemma.json
 ```
 
 La variante AVX2 requiere un procesador compatible; usar las bibliotecas genéricas
