@@ -69,6 +69,11 @@ El texto de error exacto aportado por el usuario no estaba disponible durante es
 | RF-10 | Compatibilidad completa | Probar las 21 combinaciones exactas, por revisión/hash y backend en una máquina con recursos suficientes; conservar resultado y logs. **Pendiente.** |
 | RF-11 | No pérdida de datos | Las pruebas de modelo/benchmark no modifican configuración ni conversaciones de producción. El script usa `JULIA_HOME` temporal y rutas GGUF de solo lectura. |
 
+El inventario de licencias por modelo está en
+[LICENCIAS-MODELOS.md](LICENCIAS-MODELOS.md). Es el metadato declarado en Hugging
+Face con enlace a la model card; no constituye aprobación legal y requiere
+revisión humana antes de distribuir o anunciar compatibilidad.
+
 Requisitos no funcionales: no registrar conversaciones privadas en la evidencia de pruebas; tolerar cancelación y errores de E/S; mantener el protocolo JSON compatible al añadir campos; distinguir fallos de entorno de fallos de modelo; documentar licencias y versiones. Los números de rendimiento no constituyen una garantía ni una clasificación universal.
 
 ## 5. Diseño implementado
@@ -277,7 +282,7 @@ mide rendimiento comparable con los binarios release anteriores.
 
 | Comprobación de esta iteración | Resultado | Evidencia |
 |---|---|---|
-| Suite completa del motor | 591 aprobadas, incluidas 445 de biblioteca; 13 pruebas nuevas | [Log](evidencias/continuacion-sdd/motor-tests.log) |
+| Suite completa del motor | 593 aprobadas, incluidas 447 de biblioteca; 15 pruebas nuevas | [Log](evidencias/continuacion-sdd/motor-tests.log) |
 | Backend JULIA | 4 aprobadas | [Log](evidencias/continuacion-sdd/julia-tests.log) |
 | Python JULIA | 107 ejecutadas, 2 omitidas, ningún fallo | [Log](evidencias/continuacion-sdd/python-tests.log) |
 | T3 CPU real, diecisiete modelos | Dos turnos, UTF-8, RAG, code/title/plan; sin U+FFFD | [Gemma 3](evidencias/t3-gemma3-cpu-2026-12-06.json), [Llama 3.2 3B](evidencias/t3-llama-3.2-3b-cpu-2026-12-06.json), [Qwen 1.5B](evidencias/t3-qwen2.5-1.5b-cpu-2026-12-06.json), [SmolLM2](evidencias/t3-smollm2-360m-cpu-2026-12-06.json), [Qwen Coder 0.5B](evidencias/t3-qwen2.5-coder-0.5b-cpu-2026-12-06.json), [Qwen 0.5B](evidencias/t3-qwen2.5-0.5b-cpu-2026-12-06.json), [Llama 1B](evidencias/t3-llama-3.2-1b-cpu-2026-12-06.json), [Qwen Coder 1.5B](evidencias/t3-qwen2.5-coder-1.5b-cpu-2026-12-06.json), [Qwen 3B](evidencias/t3-qwen2.5-3b-cpu-2026-12-06.json), [Phi-4 mini](evidencias/t3-phi4-mini-cpu-2026-12-06.json), [Qwen3 4B](evidencias/t3-qwen3-4b-cpu-2026-12-06.json), [MiniCPM3 4B](evidencias/t3-minicpm3-4b-cpu-2026-12-06.json), [Mistral 7B](evidencias/t3-mistral-7b-cpu-2026-12-06.json), [Qwen Coder 7B](evidencias/t3-qwen2.5-coder-7b-cpu-2026-12-06.json), [Gemma 2 9B](evidencias/t3-gemma2-9b-cpu-2026-12-06.json), [Phi-4 14B](evidencias/t3-phi4-14b-cpu-2026-12-06.json), [CodeLlama 7B](evidencias/t3-codellama-7b-cpu-2026-12-06.json) |

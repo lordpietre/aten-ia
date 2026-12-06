@@ -125,6 +125,7 @@ DOC_SOURCES = [
     "JULIA/README.md",
     "JULIA/docs/SDD-COMPATIBILIDAD-Y-BENCHMARK.md",
     "JULIA/docs/PLAN-PRUEBAS-Y-TRAZABILIDAD.md",
+    "JULIA/docs/LICENCIAS-MODELOS.md",
     "scripts/ci/check_docs.py",
     "scripts/ci/check_sdd.py",
     "scripts/ci/check_deb_sdd.py",

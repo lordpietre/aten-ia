@@ -908,6 +908,7 @@ JULIA se distribuye bajo **Apache-2.0**. Consulta `LICENSE` y los avisos de terc
 
 - El motor interno (`memvid-agent-core`, derivado de aten-ia) conserva su licencia Apache-2.0; llama.cpp TurboQuant y memvid-core mantienen sus licencias.
 - Vosk y el modelo `vosk-model-small-es-0.42` son Apache-2.0.
+- El inventario de licencias de los modelos y sus model cards está en [docs/LICENCIAS-MODELOS.md](docs/LICENCIAS-MODELOS.md); no es asesoría legal.
 - El modelo de lenguaje se descarga por separado y conserva su propia licencia.
 
 ### Ajustes de inferencia desde Configuración

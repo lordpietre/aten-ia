@@ -401,6 +401,7 @@ memvid-agent-core/tests/network_ingest.rs  Fetch/feed/lote locales
 memvid-agent-core/tests/api_server.rs      API TCP real
 JULIA/docs/SDD-COMPATIBILIDAD-Y-BENCHMARK.md  SDD de modelos y benchmark
 JULIA/docs/PLAN-PRUEBAS-Y-TRAZABILIDAD.md     Matriz y criterios de aceptación
+JULIA/docs/LICENCIAS-MODELOS.md               Inventario de licencias y model cards
 .github/workflows/{ci,verify,release}.yml
 .gitea/workflows/{ci,verify,release}.yml
 ```

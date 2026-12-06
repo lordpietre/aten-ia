@@ -115,6 +115,28 @@ def validate_t3_evidence(catalog, evidence_dir):
     return len(files)
 
 
+def validate_license_doc(root, catalog, evidence_path):
+    data = json.loads(evidence_path.read_text())
+    licenses = {entry["id"]: entry.get("license") for entry in data["entries"]}
+    text = (root / "JULIA/docs/LICENCIAS-MODELOS.md").read_text()
+    rows = {}
+    for line in text.splitlines():
+        parts = line.split("|")
+        if len(parts) != 7:
+            continue
+        model_id = parts[1].strip().strip("`")
+        if model_id in licenses:
+            rows[model_id] = parts[3].strip()
+    missing = [entry["id"] for entry in catalog if entry["id"] not in rows]
+    if missing:
+        raise ValueError(f"Licencias sin documentar: {', '.join(missing)}")
+    for entry in catalog:
+        expected = license_label(licenses[entry["id"]]).removeprefix("HF: ")
+        if rows[entry["id"]].casefold() != expected.casefold():
+            raise ValueError(f"Licencia documentada distinta: {entry['id']}")
+    return len(rows)
+
+
 def validate_hf_evidence(catalog, plan, evidence_path):
     data = json.loads(evidence_path.read_text())
     if data.get("schema_version") != 1:
@@ -286,12 +308,16 @@ def validate(root, strict_sources=False):
     licenses = validate_hf_evidence(
         catalog, plan, evidence / "catalogo-hf-verificacion.json"
     )
+    license_docs = validate_license_doc(
+        root, catalog, evidence / "catalogo-hf-verificacion.json"
+    )
     t3_models = validate_t3_evidence(catalog, evidence)
     evidence_files = validate_references(evidence, manifest, plan + "\n" + sdd)
     return {
         "logs": len(checks),
         "models": models,
         "licenses": licenses,
+        "license_docs": license_docs,
         "t3_models": t3_models,
         "integration_cases": len(cases),
         "evidence_files": evidence_files,
@@ -333,6 +359,10 @@ def self_test(root):
         )
         shutil.copyfile(
             root / "JULIA/docs/SDD-COMPATIBILIDAD-Y-BENCHMARK.md", sdd_path
+        )
+        shutil.copyfile(
+            root / "JULIA/docs/LICENCIAS-MODELOS.md",
+            tmp / "JULIA/docs/LICENCIAS-MODELOS.md",
         )
         catalog_text = catalog_path.read_text()
         plan_text = plan_path.read_text()

@@ -19,6 +19,7 @@ DEFAULT_DEB = ROOT / "JULIA/dist/sdd-modelos-final/julia-voz_0.1.0_amd64.deb"
 REQUIRED = [
     "usr/share/doc/julia-voz/docs/SDD-COMPATIBILIDAD-Y-BENCHMARK.md",
     "usr/share/doc/julia-voz/docs/PLAN-PRUEBAS-Y-TRAZABILIDAD.md",
+    "usr/share/doc/julia-voz/docs/LICENCIAS-MODELOS.md",
     "usr/share/doc/julia-voz/docs/evidencias/continuacion-sdd-verificacion.json",
     "usr/share/doc/julia-voz/docs/evidencias/integracion-sdd-checks.json",
     "usr/bin/julia-benchmark",

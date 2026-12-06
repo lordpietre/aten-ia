@@ -86,7 +86,8 @@ La API de Hugging Face confirmó el 21/21 la revisión, el tamaño y el SHA-256 
 publicados; véase [la verificación del catálogo](evidencias/catalogo-hf-verificacion.json).
 No se descargaron los pesos. La licencia es el metadato declarado en Hugging
 Face, no una aprobación legal; `no declarada` no implica que el modelo carezca
-de licencia, solo que la API no la expone.
+de licencia, solo que la API no la expone. El inventario con enlaces a las model
+cards está en [LICENCIAS-MODELOS.md](LICENCIAS-MODELOS.md).
 
 | ID | SHA-256 (prefijo) | Evidencia actual | T3/T4 completos | Licencia (metadato HF) |
 |---|---|---|---|---|

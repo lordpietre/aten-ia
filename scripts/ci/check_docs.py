@@ -41,6 +41,7 @@ REQUIRED = [
     "JULIA/README.md",
     "JULIA/docs/SDD-COMPATIBILIDAD-Y-BENCHMARK.md",
     "JULIA/docs/PLAN-PRUEBAS-Y-TRAZABILIDAD.md",
+    "JULIA/docs/LICENCIAS-MODELOS.md",
 ]
 
 DOC_FILES = [
@@ -56,6 +57,7 @@ DOC_FILES = [
     "JULIA/README.md",
     "JULIA/docs/SDD-COMPATIBILIDAD-Y-BENCHMARK.md",
     "JULIA/docs/PLAN-PRUEBAS-Y-TRAZABILIDAD.md",
+    "JULIA/docs/LICENCIAS-MODELOS.md",
 ]
 
 WORKFLOWS = {
@@ -252,7 +254,8 @@ def check_evidence(root: Path) -> None:
         fail("el smoke de Gemma 3 no coincide con un hash del catálogo")
     ok(
         f"{summary['logs']} logs íntegros, {summary['models']} modelos validados, "
-        f"{summary['licenses']} licencias contrastadas, "
+        f"{summary['licenses']} licencias contrastadas y "
+        f"{summary['license_docs']} documentadas, "
         f"{summary['t3_models']} evidencias T3, "
         f"{summary['evidence_files']} archivos de evidencia y "
         f"{summary['sources']} fuentes con hash; {summary['integration_cases']} "

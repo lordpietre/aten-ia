@@ -143,6 +143,7 @@ listing="$(dpkg-deb -c "$package")"
 for required in \
   usr/share/doc/julia-voz/docs/SDD-COMPATIBILIDAD-Y-BENCHMARK.md \
   usr/share/doc/julia-voz/docs/PLAN-PRUEBAS-Y-TRAZABILIDAD.md \
+  usr/share/doc/julia-voz/docs/LICENCIAS-MODELOS.md \
   usr/share/doc/julia-voz/docs/evidencias/continuacion-sdd-verificacion.json \
   usr/share/doc/julia-voz/docs/evidencias/integracion-sdd-checks.json \
   usr/bin/julia-benchmark \

@@ -9,5 +9,5 @@ test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; fini
 
    Compiling aten-ia v0.3.12 (/home/x/proyectos/aten-ia/memvid-agent-core)
    Compiling julia-backend v0.1.0 (/home/x/proyectos/aten-ia/JULIA)
-    Finished `test` profile [unoptimized + debuginfo] target(s) in 1.97s
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 14.16s
      Running unittests src/main.rs (target/debug/build/julia-backend/e34df731295824aa/out/julia_backend-e34df731295824aa)
