@@ -137,6 +137,7 @@ def step(backend, payload, expected, timeout):
         "elapsed_ms": round((time.monotonic() - started) * 1000),
         "ok": bool(text.strip()),
         "utf8_ok": "\ufffd" not in text,
+        "utf8_non_ascii": any(ord(char) > 127 for char in text),
     }
     if not result["ok"]:
         raise RuntimeError(f"Evento {expected} vacío para {payload.get('action')}")

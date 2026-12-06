@@ -248,7 +248,8 @@ En **⚙ Configuración → Modelo de lenguaje** se elige el GGUF que usa JULIA.
 La lista se genera desde `models_catalog.json`. El paquete la instala en `/usr/lib/julia/models_catalog.json`. `auto` usa la plantilla integrada en el GGUF mediante el reconocedor de llama.cpp; si falta o no es compatible, el motor informa del error. Las 21 referencias fijan una revisión y el SHA-256 publicado por Hugging Face; las configuraciones antiguas conservan el hash que ya tenían, si lo había. Las descargas de arranque y catálogo comparten una ruta que comprueba la firma GGUF y el hash disponible antes de publicar el archivo definitivo. Un hash incorrecto en un archivo existente produce un error y conserva el archivo para su revisión. Cada intento usa un temporal independiente; los fallos recuperables y la cancelación lo eliminan. Una terminación forzada puede dejar un `.aten-model-*.part` huérfano, que no se usa como modelo. La publicación requiere que el sistema de archivos admita enlaces duros; si no los admite, se informa del error.
 
 Para contrastar revisión, tamaño y SHA-256 publicados sin descargar los pesos:
-`python3 scripts/ci/check_catalog_hf.py`. Requiere red y registra también la licencia declarada; no certifica la inferencia ni sustituye la revisión legal de cada licencia.
+`python3 scripts/ci/check_catalog_hf.py`. Requiere red y registra también la licencia declarada; no certifica la inferencia ni sustituye la revisión legal de cada licencia. Para descargar un modelo del catálogo de forma atómica y verificada:
+`python3 scripts/ci/download_catalog_model.py smollm2-360m`.
 
 ### Modelos incluidos
 

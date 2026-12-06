@@ -377,6 +377,7 @@ python3 scripts/ci/check_sdd.py
 python3 scripts/ci/check_sdd.py --strict-sources
 python3 scripts/ci/check_deb_sdd.py --installed
 python3 scripts/ci/check_catalog_hf.py   # opcional, requiere red
+python3 scripts/ci/download_catalog_model.py smollm2-360m  # opcional, red
 ```
 
 ### 12.2 Mapa de archivos de verificación
@@ -389,6 +390,7 @@ scripts/ci/check_docs.py         Enlaces, secretos, workflows, evidencias, empaq
 scripts/ci/check_sdd.py          Integridad de evidencias y trazabilidad JULIA
 scripts/ci/check_deb_sdd.py      SDD y binarios dentro del .deb o de /usr
 scripts/ci/check_catalog_hf.py   Revisión, tamaño y SHA-256 en la API de HF
+scripts/ci/download_catalog_model.py  Descarga atómica y verificada de un modelo
 scripts/ci/run_model_smoke.py    Smoke T3 real por el protocolo JSON
 scripts/ci/record_julia_evidence.py  Regenera logs y manifiesto de JULIA
 scripts/package-deb.sh           Empaquetado .deb + self-test
