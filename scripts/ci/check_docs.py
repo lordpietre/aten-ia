@@ -256,6 +256,7 @@ def check_evidence(root: Path) -> None:
         f"{summary['logs']} logs íntegros, {summary['models']} modelos validados, "
         f"{summary['licenses']} licencias contrastadas y "
         f"{summary['license_docs']} documentadas, "
+        f"{summary['local_models']} archivos locales verificados, "
         f"{summary['t3_models']} evidencias T3, "
         f"{summary['evidence_files']} archivos de evidencia y "
         f"{summary['sources']} fuentes con hash; {summary['integration_cases']} "

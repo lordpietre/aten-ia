@@ -115,6 +115,26 @@ def validate_t3_evidence(catalog, evidence_dir):
     return len(files)
 
 
+def validate_local_evidence(catalog, evidence_path):
+    data = json.loads(evidence_path.read_text())
+    if data.get("schema_version") != 1 or data.get("status") != "ok":
+        raise ValueError("Evidencia local no aprobada")
+    if data.get("checked") != len(catalog) or data.get("ok") != len(catalog):
+        raise ValueError("Evidencia local no cubre los 21 modelos")
+    entries = {entry.get("id"): entry for entry in data.get("entries") or []}
+    if set(entries) != {entry["id"] for entry in catalog}:
+        raise ValueError("Evidencia local con IDs distintos del catálogo")
+    for entry in catalog:
+        local = entries[entry["id"]]
+        if local.get("status") != "ok":
+            raise ValueError(f"Archivo local no verificado: {entry['id']}")
+        if local.get("sha256_local") != entry["sha256"]:
+            raise ValueError(f"SHA-256 local distinto: {entry['id']}")
+        if local.get("size_ok") is not True or local.get("gguf_magic") is not True:
+            raise ValueError(f"Tamaño o firma GGUF local inválidos: {entry['id']}")
+    return len(entries)
+
+
 def validate_license_doc(root, catalog, evidence_path):
     data = json.loads(evidence_path.read_text())
     licenses = {entry["id"]: entry.get("license") for entry in data["entries"]}
@@ -311,6 +331,9 @@ def validate(root, strict_sources=False):
     license_docs = validate_license_doc(
         root, catalog, evidence / "catalogo-hf-verificacion.json"
     )
+    local_models = validate_local_evidence(
+        catalog, evidence / "modelos-locales-verificacion.json"
+    )
     t3_models = validate_t3_evidence(catalog, evidence)
     evidence_files = validate_references(evidence, manifest, plan + "\n" + sdd)
     return {
@@ -318,6 +341,7 @@ def validate(root, strict_sources=False):
         "models": models,
         "licenses": licenses,
         "license_docs": license_docs,
+        "local_models": local_models,
         "t3_models": t3_models,
         "integration_cases": len(cases),
         "evidence_files": evidence_files,

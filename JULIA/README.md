@@ -249,7 +249,8 @@ La lista se genera desde `models_catalog.json`. El paquete la instala en `/usr/l
 
 Para contrastar revisión, tamaño y SHA-256 publicados sin descargar los pesos:
 `python3 scripts/ci/check_catalog_hf.py`. Requiere red y registra también la licencia declarada; no certifica la inferencia ni sustituye la revisión legal de cada licencia. Para descargar un modelo del catálogo de forma atómica y verificada:
-`python3 scripts/ci/download_catalog_model.py smollm2-360m`.
+`python3 scripts/ci/download_catalog_model.py smollm2-360m`. Para comprobar los
+GGUF ya descargados: `python3 scripts/ci/check_local_models.py --output /tmp/modelos.json`.
 
 ### Modelos incluidos
 

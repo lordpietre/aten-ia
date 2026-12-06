@@ -70,7 +70,7 @@ ni limpieza automática de temporales huérfanos.
 | RF-04 fallos | Logs nativos y salida de aborto simulado | Aborto CUDA real observado y recuperado desde GTK |
 | RF-05 CPU/CUDA | Capacidad y capas solicitadas en `ready` | Capas reales y memoria efectiva por dispositivo |
 | RF-06 caché/lote | Gemma 3 con contexto 8192, lote 128 y V turbo3 | Llenado de contexto y otras combinaciones KV/modelo |
-| RF-07 integridad | DL-01…DL-16, catálogo con hash/revisión y 21/21 metadatos contrastados con la API HF | Descargar y verificar localmente los 21 archivos; fallos reales de almacenamiento |
+| RF-07 integridad | DL-01…DL-16, catálogo con hash/revisión, 21/21 metadatos HF y 21/21 archivos locales verificados | Fallos reales de almacenamiento, otras máquinas y revisión legal de licencias |
 | RF-08 benchmark | Ejecutable aislado, JSON y hashes | Memoria pico y carga externa controlada |
 | RF-09 métricas | Greedy y conteo real de tokens | Prefill, TTFT y decode medidos por separado |
 | RF-10 catálogo completo | Matriz explícita en §4 | Todos los modelos con T3/T4 y licencia documentada |
@@ -88,6 +88,8 @@ No se descargaron los pesos. La licencia es el metadato declarado en Hugging
 Face, no una aprobación legal; `no declarada` no implica que el modelo carezca
 de licencia, solo que la API no la expone. El inventario con enlaces a las model
 cards está en [LICENCIAS-MODELOS.md](LICENCIAS-MODELOS.md).
+Los 21 archivos locales también se verificaron en SHA-256, tamaño y firma GGUF:
+[modelos-locales-verificacion.json](evidencias/modelos-locales-verificacion.json).
 
 | ID | SHA-256 (prefijo) | Evidencia actual | T3/T4 completos | Licencia (metadato HF) |
 |---|---|---|---|---|
