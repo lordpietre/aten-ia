@@ -135,10 +135,12 @@ inferencia. También ejecuta un auto-test con siete fallos inyectados para
 comprobar que el validador no acepta evidencias inválidas. La configuración ha
 sido revisada localmente; una ejecución remota sigue pendiente.
 Los workflows de release ejecutan la misma comprobación en la compilación nativa
-antes de publicar el paquete. `scripts/ci/check_deb_sdd.py` verifica un `.deb` o,
+antes de publicar el paquete, incluido `--strict-sources`. `scripts/ci/check_deb_sdd.py` verifica un `.deb` o,
 con `--installed`, la copia de `/usr`; `verify.sh` lo activa con `JULIA_DEB` o
-`JULIA_DEB_INSTALLED=1`. No se automatizan aún GPU, construcción de JULIA en CI,
-sesiones GTK reales o descarga de los 21 GGUF.
+`JULIA_DEB_INSTALLED=1`. `check_sdd.py --strict-sources` falla si alguna fuente
+cambió desde el manifiesto; úsalo solo después de regenerar la evidencia. No se
+automatizan aún GPU, construcción de JULIA en CI, sesiones GTK reales o descarga
+de los 21 GGUF.
 
 Comandos desde la raíz del repositorio (las bibliotecas locales son opcionales si
 se permite la compilación/descarga normal de llama.cpp):

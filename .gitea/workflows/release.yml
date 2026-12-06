@@ -180,7 +180,9 @@ jobs:
 
       - name: Documentation and SDD gate (native only)
         if: matrix.cross == false
-        run: ../scripts/ci/check-docs.sh
+        run: |
+          ../scripts/ci/check-docs.sh
+          python3 ../scripts/ci/check_sdd.py --strict-sources
 
       - name: Build release binary
         env:

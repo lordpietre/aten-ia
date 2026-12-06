@@ -188,8 +188,9 @@ Gitea replica `ci.yml`, `verify.yml` y `release.yml` en `.gitea/workflows/`.
 
 1. `ci.yml` verde en el commit/tag.
 2. `verify.yml` verde sobre el tag.
-3. `release.yml` ejecuta en nativo: `fmt`, `clippy`, `test`, `--self-test` y
-   `check-docs.sh` (documentación, catálogo y SDD incluidos).
+3. `release.yml` ejecuta en nativo: `fmt`, `clippy`, `test`, `--self-test`,
+   `check-docs.sh` y `check_sdd.py --strict-sources` (documentación, catálogo y
+   SDD incluidos).
 4. Se generan y publican checksums SHA-256.
 5. Checklist manual: probar `/help`, `/token`, `/ingest`, `/search` con un GGUF.
 6. Sin secretos en el diff ni en `config.example.json`.
@@ -373,6 +374,7 @@ cargo run --locked -- --self-test
 (cd JULIA && cargo test --locked -- --test-threads=1)
 (cd JULIA && /usr/bin/python3 -m unittest discover -s tests -v)
 python3 scripts/ci/check_sdd.py
+python3 scripts/ci/check_sdd.py --strict-sources
 python3 scripts/ci/check_deb_sdd.py --installed
 python3 scripts/ci/check_catalog_hf.py   # opcional, requiere red
 ```

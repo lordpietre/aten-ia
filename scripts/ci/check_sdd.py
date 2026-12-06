@@ -135,12 +135,27 @@ def validate_references(evidence, manifest, docs):
     return count
 
 
-def validate(root):
+def source_drift(root, manifest):
+    drift = []
+    for rel, digest in manifest["source_sha256"].items():
+        path = root / rel
+        if not path.is_file():
+            drift.append((rel, "falta"))
+        elif hashlib.sha256(path.read_bytes()).hexdigest() != digest:
+            drift.append((rel, "cambió"))
+    return drift
+
+
+def validate(root, strict_sources=False):
     evidence = root / "JULIA/docs/evidencias"
     manifest = json.loads((evidence / "continuacion-sdd-verificacion.json").read_text())
     checks = validate_manifest(manifest, evidence)
     if not manifest["passed"]:
         raise ValueError("El informe de verificación no está aprobado")
+    drift = source_drift(root, manifest)
+    if strict_sources and drift:
+        detail = ", ".join(f"{rel} ({why})" for rel, why in drift)
+        raise ValueError(f"Fuentes modificadas desde la evidencia: {detail}")
     for check in checks:
         path = (evidence / check["log"]).resolve()
         if not path.is_relative_to(evidence.resolve()):
@@ -168,6 +183,7 @@ def validate(root):
         "integration_cases": len(cases),
         "evidence_files": evidence_files,
         "sources": len(manifest["source_sha256"]),
+        "source_drift": len(drift),
     }
 
 
@@ -335,6 +351,8 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--self-test", action="store_true",
                         help="prueba el validador con fallos inyectados")
+    parser.add_argument("--strict-sources", action="store_true",
+                        help="falla si alguna fuente cambió desde la evidencia")
     parser.add_argument("--json", action="store_true",
                         help="emite el resultado en JSON")
     args = parser.parse_args()
@@ -358,7 +376,7 @@ def main():
                 print(f"SDD self-test: {status} {case['case']}: {case['detail']}")
         return 0 if passed else 1
     try:
-        summary = validate(root)
+        summary = validate(root, strict_sources=args.strict_sources)
     except (OSError, ValueError, KeyError) as error:
         print(f"SDD: ERROR: {error}", file=sys.stderr)
         return 1
@@ -366,6 +384,8 @@ def main():
           f"validados y trazados, {summary['evidence_files']} archivos de "
           f"evidencia referenciados, {summary['integration_cases']} casos de "
           f"integración aprobados")
+    print(f"SDD: {summary['sources'] - summary['source_drift']} fuentes sin "
+          f"cambios, {summary['source_drift']} con drift histórico")
     print("La evidencia histórica no certifica el código actual ni todos los modelos.")
     return 0
 

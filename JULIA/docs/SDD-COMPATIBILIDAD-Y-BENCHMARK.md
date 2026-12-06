@@ -307,9 +307,10 @@ manifiesto incompleto y evidencia huérfana. También comprueba el esquema del
 manifiesto y que cada archivo de evidencia esté referenciado por el SDD, el plan
 o un log del manifiesto. En CI se instala `python3-yaml`; si no está disponible,
 la estructura de los workflows se comprueba de forma textual. Los workflows de
-release de GitHub y Gitea ejecutan `check-docs.sh` en la compilación nativa, de
-modo que el paquete no se publica si falla el catálogo, la evidencia o la propia
-documentación. `crear-deb.sh` comprueba además que el `.deb` contiene el SDD, el
+release de GitHub y Gitea ejecutan `check-docs.sh` y
+`check_sdd.py --strict-sources` en la compilación nativa, de modo que el paquete
+no se publica si falla el catálogo, la evidencia o la propia documentación, ni
+si el código cambió sin regenerar la evidencia. `crear-deb.sh` comprueba además que el `.deb` contiene el SDD, el
 plan, el manifiesto, el informe de integración, `julia-benchmark` y `julia.py`.
 `scripts/ci/check_deb_sdd.py` verifica sin `sudo` el SHA-256, la extracción, los
 documentos, evidencias, `julia.py` y catálogo frente al árbol, y que los
@@ -319,16 +320,22 @@ backends incluidos sean ELF presentes;
 
 ```bash
 python3 scripts/ci/check_sdd.py
+python3 scripts/ci/check_sdd.py --strict-sources
 python3 scripts/ci/check_sdd.py --self-test
 python3 scripts/ci/check_sdd.py --self-test --json > /tmp/integracion-sdd.json
 python3 scripts/ci/check_deb_sdd.py
 python3 scripts/ci/check_deb_sdd.py --installed
 ```
 
-El último comando no debe redirigirse directamente sobre
+El comando `--self-test --json` no debe redirigirse directamente sobre
 `JULIA/docs/evidencias/integracion-sdd-checks.json`: el auto-test copia el
 directorio de evidencias y necesita ese archivo ya escrito. Mover el resultado
 temporal al destino solo después de comprobarlo.
+
+`check_sdd.py` informa de cuántas fuentes registradas cambiaron desde la
+evidencia. Ese drift no invalida la evidencia histórica, pero
+`--strict-sources` falla si existe. Úsalo en una compilación de release cuyas
+evidencias se acaban de regenerar con `record_julia_evidence.py`.
 
 La integridad histórica se comprueba sin exigir que el código actual conserve
 los hashes de una versión anterior. Los cambios nuevos deben pasar las suites
