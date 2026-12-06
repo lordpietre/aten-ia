@@ -128,12 +128,14 @@ def config_for(temp, model, args):
     }
 
 
-def step(backend, payload, expected, timeout):
+def step(backend, payload, expected, timeout, requested_max=None):
     started = time.monotonic()
     backend.send(payload)
     events = backend.wait(expected, timeout)
     event = events[-1]
     text = event.get("text", "")
+    usage = event.get("usage") or {}
+    completion = usage.get("completion_tokens")
     result = {
         "action": payload.get("action"),
         "expected": expected,
@@ -146,6 +148,12 @@ def step(backend, payload, expected, timeout):
         "format_markers": [
             marker for marker in FORMAT_MARKERS if marker in text
         ],
+        "requested_max_tokens": requested_max,
+        "eog_suspected": (
+            isinstance(completion, int)
+            and isinstance(requested_max, int)
+            and completion < requested_max
+        ) if completion is not None else None,
     }
     result["markers_ok"] = not result["format_markers"]
     if not result["ok"]:
@@ -194,7 +202,7 @@ def run(args):
                 backend,
                 {"action": "chat", "text": "Responde en una frase: ¿por qué parece azul el cielo?",
                  "history": []},
-                "answer", args.timeout,
+                "answer", args.timeout, args.max_tokens,
             )
             steps.append(first)
             history = [
@@ -205,14 +213,14 @@ def run(args):
                 backend,
                 {"action": "chat", "text": "Continúa con una sola frase.",
                  "history": history},
-                "answer", args.timeout,
+                "answer", args.timeout, args.max_tokens,
             ))
             steps.append(step(
                 backend,
                 {"action": "chat",
                  "text": "Escribe exactamente: pingüino, ñandú, 日本語.",
                  "history": []},
-                "answer", args.timeout,
+                "answer", args.timeout, args.max_tokens,
             ))
             steps.append(step(
                 backend,
@@ -224,27 +232,27 @@ def run(args):
                 {"action": "chat",
                  "text": "Según la guía, ¿por qué parece azul el cielo?",
                  "history": []},
-                "answer", args.timeout,
+                "answer", args.timeout, args.max_tokens,
             ))
             steps.append(step(
                 backend,
                 {"action": "code",
                  "text": "Escribe una función Python que sume dos números.",
                  "max_tokens": args.max_tokens, "temperature": 0.0},
-                "answer", args.timeout,
+                "answer", args.timeout, args.max_tokens,
             ))
             steps.append(step(
                 backend,
                 {"action": "title",
                  "text": "Conversación sobre el color del cielo y la dispersión de la luz."},
-                "title", args.timeout,
+                "title", args.timeout, 24,
             ))
             steps.append(step(
                 backend,
                 {"action": "plan", "system": SYSTEM,
                  "text": "Planifica en dos pasos cómo revisar un archivo de texto.",
                  "max_tokens": args.max_tokens, "temperature": 0.0},
-                "plan", args.timeout,
+                "plan", args.timeout, args.max_tokens,
             ))
         except (RuntimeError, TimeoutError, ValueError) as error:
             errors.append(str(error))
@@ -256,8 +264,9 @@ def run(args):
             "utc": datetime.now(timezone.utc).isoformat(),
             "scope": (
                 "Smoke T3 por el protocolo JSON: dos turnos, UTF-8, proyecto/RAG, "
-                "code, title y plan. Comprueba eventos y texto no vacío; no evalúa "
-                "calidad, EOG ni contexto lleno."
+                "code, title y plan. Comprueba eventos, texto no vacío, UTF-8 y "
+                "marcadores; registra EOG heurístico, pero no evalúa calidad ni "
+                "confirma el final de generación."
             ),
             "backend": args.backend.name,
             "backend_sha256": sha256(args.backend),

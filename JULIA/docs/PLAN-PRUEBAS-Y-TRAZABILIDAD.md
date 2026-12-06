@@ -105,20 +105,20 @@ de licencia, solo que la API no la expone.
 | `llama-3.2-3b` | `6c99cc00ae91` | T3 CPU automatizado; smoke exacto CPU; CUDA OOM a 2 capas | T3 CPU sí; T4 OOM controlado | HF: Llama 3.2 |
 | `minicpm3-4b` | `64913247e927` | T3 CPU automatizado; hash exacto | T3 CPU sí; T4 pendiente | HF: no declarada |
 | `deepseek-coder-6.7b` | `92da6238854f` | No probado | Pendiente | HF: other (revisar) |
-| `qwen2.5-coder-7b` | `1664fccab734` | No probado | Pendiente | HF: Apache-2.0 |
-| `qwen3-8b` | `d98cdcbd03e1` | No probado | Pendiente | HF: Apache-2.0 |
-| `mistral-7b` | `14850c84ff9f` | No probado | Pendiente | HF: no declarada |
+| `qwen2.5-coder-7b` | `1664fccab734` | T3 CPU automatizado; hash exacto | T3 CPU sí; T4 pendiente | HF: Apache-2.0 |
+| `qwen3-8b` | `d98cdcbd03e1` | T3 con marcadores `<think>` visibles; hash exacto | No apto aún; requiere manejo de razonamiento | HF: Apache-2.0 |
+| `mistral-7b` | `14850c84ff9f` | T3 CPU automatizado; hash exacto | T3 CPU sí; T4 pendiente | HF: no declarada |
 | `codellama-7b` | `0701500c591c` | No probado | Pendiente | HF: Llama 2 |
 | `phi4-14b` | `009aba717c09` | No probado | Pendiente | HF: MIT |
 | `gemma2-9b` | `13b2a7b4115b` | No probado | Pendiente | HF: Gemma |
 
-Doce modelos tienen T3 CPU automatizado con hash de catálogo coincidente:
+Catorce modelos tienen T3 CPU automatizado con hash de catálogo coincidente:
 `gemma3-4b`, `llama-3.2-3b`, `qwen2.5-1.5b`, `smollm2-360m`,
 `qwen2.5-coder-0.5b`, `qwen2.5-0.5b`, `llama-3.2-1b`, `qwen2.5-coder-1.5b`,
-`qwen2.5-3b`, `phi4-mini`, `qwen3-4b` y `minicpm3-4b`. Cubre dos turnos, UTF-8,
+`qwen2.5-3b`, `phi4-mini`, `qwen3-4b`, `minicpm3-4b`, `mistral-7b` y `qwen2.5-coder-7b`. Cubre dos turnos, UTF-8,
 proyecto/RAG, `code`, `title` y `plan`. Qwen 2.5 1.5B también completó el T3 en
-CUDA con 4 capas; Gemma 3 y Llama 3.2 3B agotaron VRAM a 2 capas. SmolLM3 3B y
-Qwen3.5 4B mostraron marcadores `<think>` visibles y no se consideran aptos para
+CUDA con 4 capas; Gemma 3 y Llama 3.2 3B agotaron VRAM a 2 capas. SmolLM3 3B, Qwen3.5 4B y
+Qwen3 8B mostraron marcadores `<think>` visibles y no se consideran aptos para
 RF-03 hasta manejar razonamiento; SmolLM2 y Llama 3.2 1B dieron respuestas
 repetitivas. Evidencias:
 [Gemma 3](evidencias/t3-gemma3-cpu-2026-12-06.json),
@@ -132,14 +132,15 @@ repetitivas. Evidencias:
 [Qwen 2.5 3B](evidencias/t3-qwen2.5-3b-cpu-2026-12-06.json),
 [Phi-4 mini](evidencias/t3-phi4-mini-cpu-2026-12-06.json),
 [Qwen3 4B](evidencias/t3-qwen3-4b-cpu-2026-12-06.json),
-[MiniCPM3 4B](evidencias/t3-minicpm3-4b-cpu-2026-12-06.json),
+[MiniCPM3 4B](evidencias/t3-minicpm3-4b-cpu-2026-12-06.json), [Mistral 7B](evidencias/t3-mistral-7b-cpu-2026-12-06.json), [Qwen Coder 7B](evidencias/t3-qwen2.5-coder-7b-cpu-2026-12-06.json),
 [Qwen CUDA](evidencias/t3-qwen2.5-1.5b-cuda-4capas-2026-12-06.json),
 [Gemma OOM](evidencias/cuda-oom-gemma3-2capas-2026-12-06.json),
 [Llama OOM](evidencias/cuda-oom-llama-3.2-3b-2capas-2026-12-06.json),
-[Qwen3.5 marcadores](evidencias/marcadores-qwen3.5-4b-2026-12-06.json) y
-[SmolLM3 marcadores](evidencias/marcadores-smollm3-3b-2026-12-06.json). T4
-completo y los otros 7 modelos siguen pendientes; Qwen3.5 4B y SmolLM3 3B quedan
-bloqueados por marcadores de razonamiento.
+[Qwen3.5 marcadores](evidencias/marcadores-qwen3.5-4b-2026-12-06.json),
+[SmolLM3 marcadores](evidencias/marcadores-smollm3-3b-2026-12-06.json) y
+[Qwen3 8B marcadores](evidencias/marcadores-qwen3-8b-2026-12-06.json). T4
+completo y los otros 4 modelos siguen pendientes; Qwen3.5 4B, SmolLM3 3B y Qwen3
+8B quedan bloqueados por marcadores de razonamiento.
 
 Para cerrar una fila ejecutar, como mínimo:
 
