@@ -265,7 +265,7 @@ impl Agent {
         let builder =
             PromptBuilder::new(self.prompt_builder.template()).with_developer_prompt(system);
         let prompt = builder.build_for_model(&self.llm, &[], user_input, &[])?;
-        let add_special = builder.template() == ChatTemplate::Auto;
+        let add_special = builder.template().uses_tokenizer_bos();
         let prompt_tokens = self.llm.tokenize(&prompt, add_special)?.len() as u32;
         let n_ctx = self.llm.n_ctx();
         anyhow::ensure!(

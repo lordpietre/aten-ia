@@ -32,6 +32,13 @@ impl ChatTemplate {
         }
     }
 
+    /// Whether tokenization should add the vocabulary BOS token. Manual
+    /// templates include their own prefixes, except DeepSeek, whose GGUF
+    /// expects the tokenizer BOS to start the instruction format.
+    pub fn uses_tokenizer_bos(&self) -> bool {
+        matches!(self, ChatTemplate::Auto | ChatTemplate::DeepSeek)
+    }
+
     pub fn as_str(&self) -> &'static str {
         match self {
             ChatTemplate::Auto => "auto",
@@ -501,6 +508,16 @@ mod tests {
         let builder = PromptBuilder::new(ChatTemplate::Raw);
         let result = builder.build(&[], "hello world", &[]);
         assert_eq!(result, "hello world");
+    }
+
+    #[test]
+    fn tokenizer_bos_only_for_auto_and_deepseek() {
+        assert!(ChatTemplate::Auto.uses_tokenizer_bos());
+        assert!(ChatTemplate::DeepSeek.uses_tokenizer_bos());
+        assert!(!ChatTemplate::ChatML.uses_tokenizer_bos());
+        assert!(!ChatTemplate::Llama2.uses_tokenizer_bos());
+        assert!(!ChatTemplate::Llama3.uses_tokenizer_bos());
+        assert!(!ChatTemplate::Mistral.uses_tokenizer_bos());
     }
 
     #[test]

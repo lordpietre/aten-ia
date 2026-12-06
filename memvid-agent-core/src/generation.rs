@@ -109,7 +109,7 @@ pub fn generate_chat_with_options(
     );
 
     let prompt = prompt_builder.build_for_model(llm, &trimmed, user_input, &rag_context)?;
-    let add_special = prompt_builder.template() == crate::prompt::ChatTemplate::Auto;
+    let add_special = prompt_builder.template().uses_tokenizer_bos();
     let prompt_tokens = llm.tokenize(&prompt, add_special)?.len();
 
     if prompt_tokens as u32

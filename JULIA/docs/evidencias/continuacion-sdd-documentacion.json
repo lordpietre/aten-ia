@@ -1,5 +1,5 @@
 {
-  "created_at": "2026-12-06T22:10:12.926735+00:00",
+  "created_at": "2026-12-06T22:38:36.637360+00:00",
   "platform": "Linux-6.8.0-151-generic-x86_64-with-glibc2.39",
   "status": "passed",
   "checks": [
@@ -43,7 +43,7 @@
   "source_sha256": {
     "SDD.md": "86196ff8628a283f0a93c60637db357823b810a77c7a96e2b888ef6987b61a45",
     "JULIA/README.md": "172145edac0c9960492b7b08d5a872ae03458fc3ad7966f5322223123193c463",
-    "JULIA/docs/SDD-COMPATIBILIDAD-Y-BENCHMARK.md": "a8c54ec5bcb897e2ae02f9dff2d886f2f5b4f7ab70e42a8f14e012dd54b62e6f",
+    "JULIA/docs/SDD-COMPATIBILIDAD-Y-BENCHMARK.md": "116846164d8a7ea9f5c8d9e01aab4ad734bb7e61ddf3aaa88c6212e80ca932df",
     "JULIA/docs/PLAN-PRUEBAS-Y-TRAZABILIDAD.md": "6c68f9a710162431760cc5cacc627bca1d4ca03acc74976c5fcb05bbc2e54a56",
     "JULIA/docs/LICENCIAS-MODELOS.md": "84cc7bac1490a657a6e0d9f2e45273272a2596906aa5b6d8a4ae75bc5aebeaa6",
     "scripts/ci/check_docs.py": "0db9bd62185f48487abf89d94ee4ebe06ea5767b146f7ab32c4afb4a26db3345",

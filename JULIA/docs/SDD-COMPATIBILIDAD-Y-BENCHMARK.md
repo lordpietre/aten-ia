@@ -48,8 +48,8 @@ flowchart LR
 | H-09 | La documentación y CI de producto no coincidían con el árbol real. | El README mencionaba un `build.yml` inexistente. | README corregido; CI de GitHub/Gitea ampliada con Python y backend JULIA. Pendiente ejecución remota y automatización de empaquetado/GPU. |
 | H-10 | La mayoría de las pruebas no cargan un modelo real. | Las suites de Rust emplean `LlamaContext::null()` y las de escritorio omiten elementos ausentes. | Añadidas pruebas reales manuales y ejecutor reproducible; T3 CPU automatizado en diecisiete modelos; falta matriz completa con GGUF y GPU. |
 | H-11 | La decodificación token a token insertaba U+FFFD cuando un carácter UTF-8 se repartía entre tokens. | El primer smoke T3 de Llama 3.2 3B y Qwen 2.5 1.5B produjo `��andú` en lugar de `ñandú`. | Corregido: `detokenize_bytes` acumula bytes y decodifica una vez al final. Los T3 de Gemma 3, Llama 3.2 3B y Qwen 2.5 1.5B devuelven `pingüino, ñandú, 日本語`. Quedan emojis y otros cortes por probar. |
-| H-12 | Qwen3.5 4B, SmolLM3 3B y Qwen3 8B muestran marcadores de razonamiento `<think>` en la respuesta. | El smoke T3 falló con `Marcadores visibles en chat: <think` en los tres modelos. | Detectado y registrado; el smoke ahora rechaza marcadores de formato. No se consideran aptos para RF-03 hasta implementar el manejo de razonamiento o retirar esos marcadores en la salida. |
-| H-13 | DeepSeek Coder 6.7B y CodeLlama 7B no incluyen plantilla de chat en el GGUF. | El backend falla con `El GGUF no contiene una plantilla de chat. Configura una plantilla explícita compatible.` | Añadidas `manual:deepseek` y `manual:llama2`; CodeLlama 7B pasa T3 con `manual:llama2`; DeepSeek 6.7B aún introduce U+FFFD en `code` y sigue bloqueado. |
+| H-12 | Qwen3.5 4B, SmolLM3 3B y Qwen3 8B muestran marcadores de razonamiento `<think>` en la respuesta. | El smoke T3 falló con `Marcadores visibles en chat: <think` en los tres modelos. | Se añadió eliminación de bloques `<think>...</think>` cerrados en la respuesta final. Qwen3.5 y SmolLM3 siguen fallando por bloques sin cerrar o el límite de `title`; Qwen3 8B queda pendiente de reevaluar. No se consideran aptos para RF-03 todavía. |
+| H-13 | DeepSeek Coder 6.7B y CodeLlama 7B no incluyen plantilla de chat en el GGUF. | El backend falla con `El GGUF no contiene una plantilla de chat. Configura una plantilla explícita compatible.` | Añadidas `manual:deepseek` y `manual:llama2`; CodeLlama 7B pasa T3 con `manual:llama2`. DeepSeek 6.7B recibe ahora BOS del tokenizador pero aún introduce U+FFFD en `code`; sigue bloqueado. |
 
 El texto de error exacto aportado por el usuario no estaba disponible durante esta investigación. Las pruebas reproducen fallos concretos de este equipo, no prueban que toda incidencia anterior tuviera la misma causa.
 
@@ -103,6 +103,8 @@ Quedan pendientes la clasificación estable de errores, predicción de memoria y
 La cadena de muestreo se mantiene durante una respuesta; a temperatura positiva aplica top-k, top-p, temperatura y distribución con semilla fija 0. A temperatura cero usa greedy. El contador de salida cuenta tokens muestreados, excluyendo el token de fin. `prompt_tokens` incluye los tokens especiales añadidos al principio cuando `auto` los requiere.
 
 `tokens_per_second = completion_tokens / elapsed_seconds`, donde `elapsed_ms` incluye procesar el prompt y generar la respuesta. No es velocidad pura de decodificación ni tiempo hasta primer token. La retokenización anterior no debe mezclarse con los resultados nuevos.
+
+El motor elimina bloques `<think>...</think>` cerrados de la respuesta final para no mostrar marcadores de razonamiento. Un bloque sin cerrar se descarta hasta el final; si consume todo el presupuesto, la respuesta puede quedar vacía. `manual:deepseek` recibe BOS del tokenizador; `manual:llama2` incluye `<s>` explícito. Estas medidas no resuelven por sí solas los modelos con razonamiento largo.
 
 
 ### 5.5 Descarga común, integridad y concurrencia
@@ -253,7 +255,7 @@ y no interpretar el manifiesto como certificación de los 21 modelos.
 
 - Las plantillas de llama.cpp se detectan por patrones; modelos nuevos, conversiones antiguas sin metadatos y roles de herramientas requieren pruebas específicas. El modo manual puede producir salida incorrecta si se elige mal.
 - La generación acumulaba fragmentos token a token y sustituía caracteres UTF-8 partidos por U+FFFD. Se corrigió acumulando bytes y decodificando al final; los T3 de Gemma 3, Llama 3.2 3B y Qwen 2.5 1.5B devuelven `pingüino, ñandú, 日本語`. Queda probar emojis, secuencias divididas en herramientas y modelos no locales.
-- Qwen3.5 4B, SmolLM3 3B y Qwen3 8B emiten bloques `<think>` visibles. No se consideran aptos para RF-03 hasta manejar el razonamiento o retirar esos marcadores de la salida; el smoke ya los rechaza.
+- Qwen3.5 4B, SmolLM3 3B y Qwen3 8B emiten bloques `<think>` visibles. El motor retira bloques cerrados y el smoke rechaza los restantes, pero estos modelos aún fallan por bloques sin cerrar o por el límite de `title`; no se consideran aptos para RF-03.
 - Los resultados `ready` no prueban calidad, carga total de capas a GPU, compatibilidad multimodal ni comportamiento de contextos llenos.
 - Configuraciones antiguas o modelos personalizados sin hash siguen usando una comprobación de cuatro bytes, que no detecta un GGUF truncado que conserve la cabecera. Los hashes publicados y los 21 archivos locales se verificaron, pero faltan fallos reales de almacenamiento y pruebas en otras máquinas.
 - La búsqueda RAG es por palabras; su calidad y la del agente de herramientas no se infieren del benchmark de completado. Los comandos locales y accesos web requieren una revisión de seguridad propia.
@@ -283,7 +285,7 @@ mide rendimiento comparable con los binarios release anteriores.
 
 | Comprobación de esta iteración | Resultado | Evidencia |
 |---|---|---|
-| Suite completa del motor | 593 aprobadas, incluidas 447 de biblioteca; 15 pruebas nuevas | [Log](evidencias/continuacion-sdd/motor-tests.log) |
+| Suite completa del motor | 595 aprobadas, incluidas 449 de biblioteca; 17 pruebas nuevas | [Log](evidencias/continuacion-sdd/motor-tests.log) |
 | Backend JULIA | 4 aprobadas | [Log](evidencias/continuacion-sdd/julia-tests.log) |
 | Python JULIA | 107 ejecutadas, 2 omitidas, ningún fallo | [Log](evidencias/continuacion-sdd/python-tests.log) |
 | T3 CPU real, diecisiete modelos | Dos turnos, UTF-8, RAG, code/title/plan; sin U+FFFD | [Gemma 3](evidencias/t3-gemma3-cpu-2026-12-06.json), [Llama 3.2 3B](evidencias/t3-llama-3.2-3b-cpu-2026-12-06.json), [Qwen 1.5B](evidencias/t3-qwen2.5-1.5b-cpu-2026-12-06.json), [SmolLM2](evidencias/t3-smollm2-360m-cpu-2026-12-06.json), [Qwen Coder 0.5B](evidencias/t3-qwen2.5-coder-0.5b-cpu-2026-12-06.json), [Qwen 0.5B](evidencias/t3-qwen2.5-0.5b-cpu-2026-12-06.json), [Llama 1B](evidencias/t3-llama-3.2-1b-cpu-2026-12-06.json), [Qwen Coder 1.5B](evidencias/t3-qwen2.5-coder-1.5b-cpu-2026-12-06.json), [Qwen 3B](evidencias/t3-qwen2.5-3b-cpu-2026-12-06.json), [Phi-4 mini](evidencias/t3-phi4-mini-cpu-2026-12-06.json), [Qwen3 4B](evidencias/t3-qwen3-4b-cpu-2026-12-06.json), [MiniCPM3 4B](evidencias/t3-minicpm3-4b-cpu-2026-12-06.json), [Mistral 7B](evidencias/t3-mistral-7b-cpu-2026-12-06.json), [Qwen Coder 7B](evidencias/t3-qwen2.5-coder-7b-cpu-2026-12-06.json), [Gemma 2 9B](evidencias/t3-gemma2-9b-cpu-2026-12-06.json), [Phi-4 14B](evidencias/t3-phi4-14b-cpu-2026-12-06.json), [CodeLlama 7B](evidencias/t3-codellama-7b-cpu-2026-12-06.json) |

@@ -153,6 +153,39 @@ fn decode_piece_bytes(bytes: &[u8]) -> String {
     String::from_utf8_lossy(bytes).to_string()
 }
 
+/// Remove visible reasoning blocks (`<think ...>...</think>`) from the final
+/// answer. Some reasoning GGUFs emit these markers as plain text even though
+/// the assistant should only return the answer. An unclosed block is dropped
+/// from its opening marker to the end to avoid leaking partial reasoning.
+fn strip_reasoning_markers(text: &str) -> String {
+    let mut result = String::new();
+    let mut rest = text;
+    loop {
+        match rest.find("<think") {
+            Some(start) => {
+                result.push_str(&rest[..start]);
+                let after = &rest[start..];
+                let open_end = after.find('>').map_or(after.len(), |index| index + 1);
+                let search = &after[open_end..];
+                match search.find("</think") {
+                    Some(close) => {
+                        let close_end = search[close..]
+                            .find('>')
+                            .map_or(search.len(), |index| close + index + 1);
+                        rest = &search[close_end..];
+                    }
+                    None => break,
+                }
+            }
+            None => {
+                result.push_str(rest);
+                break;
+            }
+        }
+    }
+    result.trim().to_string()
+}
+
 /// True for KV-cache types that are not full-precision floats. llama.cpp
 /// requires flash attention to be enabled for a quantized V cache, and the
 /// TurboQuant fork additionally auto-enables it for the `turbo*` codecs.
@@ -597,7 +630,8 @@ impl LlamaContext {
                 .context(format!("Failed to decode token at position {}", i))?;
         }
 
-        Ok((decode_piece_bytes(&output), completion_tokens))
+        let text = strip_reasoning_markers(&decode_piece_bytes(&output));
+        Ok((text, completion_tokens))
     }
 
     pub fn n_ctx(&self) -> u32 {
@@ -756,6 +790,20 @@ mod tests {
         bytes.extend_from_slice(&[0xB1]); // second byte of ñ
         bytes.extend_from_slice("andú".as_bytes());
         assert_eq!(decode_piece_bytes(&bytes), "ñandú");
+    }
+
+    #[test]
+    fn reasoning_markers_are_removed_from_answers() {
+        assert_eq!(
+            strip_reasoning_markers("<think>razonamiento</think>\nRespuesta"),
+            "Respuesta"
+        );
+        assert_eq!(
+            strip_reasoning_markers("Antes <think>uno</think> medio <think>dos</think> final"),
+            "Antes  medio  final"
+        );
+        assert_eq!(strip_reasoning_markers("<think>sin cierre"), "");
+        assert_eq!(strip_reasoning_markers("sin marcadores"), "sin marcadores");
     }
 
     #[test]

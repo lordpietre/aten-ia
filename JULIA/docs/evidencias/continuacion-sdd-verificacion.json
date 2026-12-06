@@ -1,7 +1,7 @@
 {
-  "created_at": "2026-12-06T22:10:11.902104+00:00",
+  "created_at": "2026-12-06T22:38:35.519201+00:00",
   "platform": "Linux-6.8.0-151-generic-x86_64-with-glibc2.39",
-  "base_commit": "705362455d35d11adbea43c6f855b42d15499eb8",
+  "base_commit": "69debdd9c12660cb152d186299d85eecdc8ba955",
   "environment": {
     "LLAMA_LOCAL_LIBS": "/home/x/proyectos/aten-ia/JULIA/.build/libs-avx2"
   },
@@ -17,13 +17,13 @@
         "--test-threads=1"
       ],
       "exit_code": 0,
-      "elapsed_seconds": 234.527,
+      "elapsed_seconds": 242.48,
       "log": "continuacion-sdd/motor-tests.log",
-      "log_sha256": "d27c0c85a9026bf4d278cb103cfb999bcb0809394f89828e4272cdf93e228417",
+      "log_sha256": "d381439cdd1197468e178aadb1abaadbbbae7eb1f80c908b2606558d68c664cf",
       "test_results": [
         {
           "status": "ok",
-          "passed": 447,
+          "passed": 449,
           "failed": 0,
           "ignored": 0
         },
@@ -88,9 +88,9 @@
         "--test-threads=1"
       ],
       "exit_code": 0,
-      "elapsed_seconds": 15.296,
+      "elapsed_seconds": 17.631,
       "log": "continuacion-sdd/julia-tests.log",
-      "log_sha256": "5cee02c2ecf3819fbdbf78c053f934c4fc0a13acecf5b78d65a5863daa217041",
+      "log_sha256": "e0a7356a9434fd91af73b54fd8a437bdb0b6f85a46b7e01d52701646df5423f5",
       "test_results": [
         {
           "status": "ok",
@@ -113,9 +113,9 @@
         "-v"
       ],
       "exit_code": 0,
-      "elapsed_seconds": 1.985,
+      "elapsed_seconds": 2.505,
       "log": "continuacion-sdd/python-tests.log",
-      "log_sha256": "00f9374229956cc5d02a53dcfdfba23588d453abcba0a91c586a612127de6f83",
+      "log_sha256": "7fb3070b63825bb18b8161063877e20f39493ab5a23ed901dde724981e5f2fbe",
       "tests_run": 107,
       "skipped": 2
     },
@@ -130,7 +130,7 @@
         "--check"
       ],
       "exit_code": 0,
-      "elapsed_seconds": 0.313,
+      "elapsed_seconds": 0.337,
       "log": "continuacion-sdd/motor-fmt.log",
       "log_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
       "test_results": []
@@ -146,7 +146,7 @@
         "--check"
       ],
       "exit_code": 0,
-      "elapsed_seconds": 0.392,
+      "elapsed_seconds": 0.348,
       "log": "continuacion-sdd/julia-fmt.log",
       "log_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
       "test_results": []
@@ -161,9 +161,9 @@
         "--lib"
       ],
       "exit_code": 0,
-      "elapsed_seconds": 12.861,
+      "elapsed_seconds": 13.587,
       "log": "continuacion-sdd/motor-clippy.log",
-      "log_sha256": "c643c4a5730e91b4cc9d08c51dd823ee11ac553b42d90393c21b767227a7dbd3",
+      "log_sha256": "3736837869d995344b11dbaedcde64e2d229bb78d734e976e3edec4c45dd3e8e",
       "test_results": []
     },
     {
@@ -182,14 +182,14 @@
     }
   ],
   "source_sha256": {
-    "memvid-agent-core/src/agent.rs": "e4fbb9fa9fbba822c10b08f133140a6566c8fc328a39997f09e2bc2ba92913e3",
+    "memvid-agent-core/src/agent.rs": "c80bc959e1cb68f0eea66a3540795d8ee4143aadab98ba9abf19f127030acf27",
     "memvid-agent-core/src/config.rs": "16e3d5d3402f615aa14359f9cb2e1af650fcab18fa71b94a5aa7a47e5e795da9",
-    "memvid-agent-core/src/generation.rs": "acfc9c014c14ee61d2ecc8c71886ef2e8c6c3a4bc4951b05f1191a04d195c075",
-    "memvid-agent-core/src/llama/context.rs": "4fcb43ee128bdb57baafae9d61c052818989976f1f740df947ffc9e69d5f99a6",
+    "memvid-agent-core/src/generation.rs": "1d4b2f44614cb0935ee01f506a1ed5cd215f00125c978b405d24f082b10683df",
+    "memvid-agent-core/src/llama/context.rs": "92b2265194d291dea3f06c7477644b4f32417115eacc6bde962d50fb57da5d51",
     "memvid-agent-core/src/models.rs": "1bde0fc48e16c78ca2b82e3a2354e0453634526d2996a8d9c7be880c2d3f138b",
     "memvid-agent-core/src/models_catalog.rs": "be1b7bf3fa364bf4771b20f0f3e324e506a3b2063fe132cc61d097d4ab37ee28",
     "memvid-agent-core/src/models_catalog.json": "e51a23002dfa17d58139a84a9986907ece9dc2084869fcad0fb662ee60181556",
-    "memvid-agent-core/src/prompt.rs": "13163165112ab489490363584830d213c4d0ba657d8a555aa6664ecfae9476ec",
+    "memvid-agent-core/src/prompt.rs": "31737003ce7a03e1d178b7a3653edb55a29a1516a2292cdf5f8b13037fc6ce1b",
     "JULIA/src/main.rs": "24bd53d44e6aa97df06d8dca94db6876170d4a1316cec69bad3334765fa03cfa",
     "JULIA/julia.py": "b0b28c949f3b90a2a843f38b6aa6dc2d4df1c991a773c0dea9a3ce071cf9400b",
     "JULIA/benchmark_models.py": "235f5cb1054dc970bce7c4857a035ce63a37142de9470ea2d77ccfa6d2551d6b",
