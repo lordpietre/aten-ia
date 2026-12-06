@@ -2,8 +2,18 @@ use anyhow::{Context, Result};
 use colored::Colorize;
 use std::io::{Read, Write};
 use std::path::Path;
+use std::time::Duration;
 
 const DEFAULT_MODEL_URL: &str = "https://huggingface.co/bartowski/SmolLM2-360M-Instruct-GGUF/resolve/main/SmolLM2-360M-Instruct-Q4_K_M.gguf";
+
+/// Long transfers are allowed, but a stalled connection must not hang forever.
+fn download_agent() -> ureq::Agent {
+    let config = ureq::config::Config::builder()
+        .timeout_connect(Some(Duration::from_secs(20)))
+        .timeout_per_read(Some(Duration::from_secs(60)))
+        .build();
+    ureq::Agent::new_with_config(config)
+}
 
 fn verify_checksum(path: &Path, expected: &str) -> Result<()> {
     let actual = crate::utils::compute_file_checksum(path)?;
@@ -28,6 +38,18 @@ fn is_gguf_file(path: &Path) -> bool {
 }
 
 pub fn ensure_model(model_config: &crate::config::ModelConfig) -> Result<()> {
+    ensure_model_with_progress(model_config, |_, _| {})
+}
+
+/// Like `ensure_model`, but reports progress as `(downloaded, total)` bytes.
+/// `total` is 0 when the server does not advertise a content length.
+pub fn ensure_model_with_progress<F>(
+    model_config: &crate::config::ModelConfig,
+    mut progress: F,
+) -> Result<()>
+where
+    F: FnMut(u64, u64),
+{
     let path = Path::new(&model_config.path);
     if path.exists() {
         if let Some(expected) = model_config.sha256.as_deref() {
@@ -64,7 +86,7 @@ pub fn ensure_model(model_config: &crate::config::ModelConfig) -> Result<()> {
     spinner.set_message("Conectando para descargar el modelo…");
     spinner.enable_steady_tick(std::time::Duration::from_millis(80));
 
-    let resp = match ureq::get(url).call() {
+    let resp = match download_agent().get(url).call() {
         Ok(r) => r,
         Err(e) => {
             spinner.finish_with_message(format!("{} Descarga fallida", "✗".red()));
@@ -97,8 +119,10 @@ pub fn ensure_model(model_config: &crate::config::ModelConfig) -> Result<()> {
         let mut out =
             std::fs::File::create(&temp_path).context("No se pudo crear el archivo del modelo")?;
         let mut downloaded: u64 = 0;
+        let mut reported: u64 = 0;
         let mut buf = [0u8; 65536];
         let mut reader = resp.into_body().into_reader();
+        progress(0, total);
 
         loop {
             if crate::shutdown::is_shutdown_requested() {
@@ -125,6 +149,10 @@ pub fn ensure_model(model_config: &crate::config::ModelConfig) -> Result<()> {
             }
             downloaded += n as u64;
             pb.set_position(downloaded);
+            if downloaded - reported >= 1_048_576 || downloaded == total {
+                reported = downloaded;
+                progress(downloaded, total);
+            }
         }
 
         if downloaded != total {
@@ -148,8 +176,11 @@ pub fn ensure_model(model_config: &crate::config::ModelConfig) -> Result<()> {
         spinner.set_message(format!("Descargando {}…", model_config.name));
         let mut out =
             std::fs::File::create(&temp_path).context("No se pudo crear el archivo del modelo")?;
+        let mut downloaded: u64 = 0;
+        let mut reported: u64 = 0;
         let mut buf = [0u8; 65536];
         let mut reader = resp.into_body().into_reader();
+        progress(0, 0);
 
         loop {
             if crate::shutdown::is_shutdown_requested() {
@@ -174,7 +205,13 @@ pub fn ensure_model(model_config: &crate::config::ModelConfig) -> Result<()> {
                 spinner.finish_with_message(format!("{} Descarga fallida", "✗".red()));
                 return Err(e).context("No se pudo escribir el archivo del modelo");
             }
+            downloaded += n as u64;
+            if downloaded - reported >= 1_048_576 {
+                reported = downloaded;
+                progress(downloaded, 0);
+            }
         }
+        progress(downloaded, 0);
 
         out.sync_all()
             .context("No se pudo sincronizar el archivo del modelo")?;
@@ -321,6 +358,27 @@ mod tests {
 
         assert_eq!(std::fs::read(&path).unwrap(), b"GGUFdownloaded model");
         assert!(!dir.path().join("model.part").exists());
+    }
+
+    #[test]
+    fn ensure_model_reports_download_progress() {
+        let body = b"GGUFdownloaded model";
+        let (url, server) = serve_once(body);
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("model.gguf");
+        let mut cfg = model_config(&path, None);
+        cfg.download_url = Some(url);
+
+        let mut seen = Vec::new();
+        ensure_model_with_progress(&cfg, |downloaded, total| seen.push((downloaded, total)))
+            .unwrap();
+        server.join().unwrap();
+
+        assert!(seen.iter().any(|(d, t)| *d == 0 && *t == body.len() as u64));
+        assert!(
+            seen.iter()
+                .any(|(d, t)| *d == body.len() as u64 && *t == body.len() as u64)
+        );
     }
 
     #[test]

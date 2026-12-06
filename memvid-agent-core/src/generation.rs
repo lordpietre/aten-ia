@@ -5,6 +5,7 @@ use crate::retrieval::KnowledgeIndex;
 use crate::session::estimate_tokens;
 use crate::types::Message;
 use anyhow::Result;
+use std::time::Instant;
 
 #[derive(Debug, Clone)]
 pub struct RagEntryDebug {
@@ -17,7 +18,11 @@ pub struct RagEntryDebug {
 pub struct GenerationResult {
     pub response: String,
     pub prompt_tokens: u32,
+    pub completion_tokens: u32,
     pub tokens_estimated: u32,
+    pub elapsed_ms: u64,
+    pub tokens_per_second: f64,
+    pub n_ctx: u32,
     pub rag_debug: Vec<RagEntryDebug>,
 }
 
@@ -121,6 +126,7 @@ pub fn generate_chat_with_options(
     }
 
     let (default_top_k, default_top_p, default_temp) = llm.sampling();
+    let started = Instant::now();
     let response = llm.generate_with(
         &prompt,
         max_tokens,
@@ -128,12 +134,26 @@ pub fn generate_chat_with_options(
         options.top_p.unwrap_or(default_top_p),
         options.temp.unwrap_or(default_temp),
     )?;
+    let elapsed_ms = started.elapsed().as_millis() as u64;
+    let completion_tokens = llm
+        .tokenize(&response, false)
+        .map(|tokens| tokens.len() as u32)
+        .unwrap_or_else(|_| estimate_tokens(&response));
     let tokens_estimated = estimate_tokens(&response);
+    let tokens_per_second = if elapsed_ms > 0 {
+        completion_tokens as f64 / (elapsed_ms as f64 / 1000.0)
+    } else {
+        0.0
+    };
 
     Ok(GenerationResult {
         response,
         prompt_tokens: prompt_tokens as u32,
+        completion_tokens,
         tokens_estimated,
+        elapsed_ms,
+        tokens_per_second,
+        n_ctx: context_policy.n_ctx(),
         rag_debug,
     })
 }
@@ -161,11 +181,16 @@ mod tests {
         let result = GenerationResult {
             response: "hello".to_string(),
             prompt_tokens: 3,
+            completion_tokens: 2,
             tokens_estimated: 5,
+            elapsed_ms: 10,
+            tokens_per_second: 200.0,
+            n_ctx: 4096,
             rag_debug: Vec::new(),
         };
         assert_eq!(result.response, "hello");
         assert_eq!(result.prompt_tokens, 3);
+        assert_eq!(result.completion_tokens, 2);
         assert_eq!(result.tokens_estimated, 5);
     }
 

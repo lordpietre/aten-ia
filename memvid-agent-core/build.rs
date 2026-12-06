@@ -267,6 +267,9 @@ fn find_gcc_static_lib_dir(target: &str) -> Option<String> {
 }
 
 fn main() {
+    println!("cargo:rerun-if-env-changed=LLAMA_LOCAL_LIBS");
+    println!("cargo:rerun-if-env-changed=LLAMA_LIBS_REPO");
+    println!("cargo:rerun-if-env-changed=ATEN_PORTABLE");
     let out_dir = PathBuf::from(env::var("OUT_DIR").unwrap());
     let target = env::var("TARGET").unwrap_or_default();
     let host = env::var("HOST").unwrap_or_default();
@@ -291,6 +294,14 @@ fn main() {
     println!("cargo:rustc-link-lib=static=llama");
     println!("cargo:rustc-link-lib=static=llama-common");
     println!("cargo:rustc-link-lib=static=ggml-merged");
+    let cuda_lib = lib_dir.join("libggml-cuda.a");
+    if cuda_lib.exists() {
+        println!("cargo:rustc-link-lib=static=ggml-cuda");
+        println!("cargo:rustc-link-lib=dylib=cudart");
+        println!("cargo:rustc-link-lib=dylib=cublas");
+        println!("cargo:rustc-link-lib=dylib=cublasLt");
+        println!("cargo:rustc-link-lib=dylib=cuda");
+    }
 
     let portable = env::var("ATEN_PORTABLE").unwrap_or_default() == "1";
     if portable {

@@ -162,7 +162,7 @@ impl Agent {
             role: MessageRole::Assistant,
             content: result.response.clone(),
             timestamp: Utc::now(),
-            tokens: Some(result.tokens_estimated),
+            tokens: Some(result.completion_tokens),
         });
 
         if self.session.interaction_count().is_multiple_of(5) {
@@ -171,6 +171,128 @@ impl Agent {
         }
 
         Ok(result.response)
+    }
+
+    /// Generate using a caller-owned, restored history and persist this exchange.
+    pub fn chat_with_history(
+        &mut self,
+        history: &[Message],
+        user_input: &str,
+    ) -> Result<generation::GenerationResult> {
+        let result = generation::generate_chat(
+            &mut self.llm,
+            &self.prompt_builder,
+            &self.context_policy,
+            &self.knowledge_index,
+            history,
+            user_input,
+        )?;
+        let now = Utc::now();
+        let batch = crate::types::ConversationBatch {
+            id: Uuid::new_v4().to_string(),
+            timestamp: now,
+            messages: vec![
+                Message {
+                    role: MessageRole::User,
+                    content: user_input.to_string(),
+                    timestamp: now,
+                    tokens: None,
+                },
+                Message {
+                    role: MessageRole::Assistant,
+                    content: result.response.clone(),
+                    timestamp: now,
+                    tokens: Some(result.completion_tokens),
+                },
+            ],
+            model_used: self.model_name.clone(),
+            tokens_used: result
+                .prompt_tokens
+                .saturating_add(result.completion_tokens),
+        };
+        self.memory.append_conversation(batch)?;
+        self.memory.flush()?;
+        Ok(result)
+    }
+
+    /// Persist an exchange that was produced without the language model
+    /// (for example, a deterministic confirmation after learning docs).
+    pub fn record_exchange(&mut self, user_input: &str, response: &str) -> Result<()> {
+        let now = Utc::now();
+        let tokens = crate::session::estimate_tokens(response);
+        let batch = crate::types::ConversationBatch {
+            id: Uuid::new_v4().to_string(),
+            timestamp: now,
+            messages: vec![
+                Message {
+                    role: MessageRole::User,
+                    content: user_input.to_string(),
+                    timestamp: now,
+                    tokens: None,
+                },
+                Message {
+                    role: MessageRole::Assistant,
+                    content: response.to_string(),
+                    timestamp: now,
+                    tokens: Some(tokens),
+                },
+            ],
+            model_used: self.model_name.clone(),
+            tokens_used: tokens,
+        };
+        self.memory.append_conversation(batch)?;
+        self.memory.flush()?;
+        Ok(())
+    }
+
+    /// Generate with a caller-supplied system prompt, without RAG, session
+    /// mutation or persistence. Used by tool-calling planners that need a
+    /// compact instruction and a short JSON answer.
+    pub fn complete_with_system(
+        &mut self,
+        system: &str,
+        user_input: &str,
+        max_tokens: u32,
+        temp: f32,
+    ) -> Result<generation::GenerationResult> {
+        let builder =
+            PromptBuilder::new(self.prompt_builder.template()).with_developer_prompt(system);
+        let prompt = builder.build(&[], user_input, &[]);
+        let prompt_tokens = self.llm.tokenize(&prompt, false)?.len() as u32;
+        let n_ctx = self.llm.n_ctx();
+        anyhow::ensure!(
+            prompt_tokens.saturating_add(max_tokens) <= n_ctx,
+            "Prompt del planificador demasiado grande: {} + {} tokens",
+            prompt_tokens,
+            max_tokens
+        );
+        let (top_k, top_p, _) = self.llm.sampling();
+        let started = std::time::Instant::now();
+        let response = self
+            .llm
+            .generate_with(&prompt, max_tokens, top_k, top_p, temp)?;
+        let elapsed_ms = started.elapsed().as_millis() as u64;
+        let completion_tokens = self
+            .llm
+            .tokenize(&response, false)
+            .map(|tokens| tokens.len() as u32)
+            .unwrap_or(0);
+        let tokens_estimated = crate::session::estimate_tokens(&response);
+        let tokens_per_second = if elapsed_ms > 0 {
+            completion_tokens as f64 / (elapsed_ms as f64 / 1000.0)
+        } else {
+            0.0
+        };
+        Ok(generation::GenerationResult {
+            response,
+            prompt_tokens,
+            completion_tokens,
+            tokens_estimated,
+            elapsed_ms,
+            tokens_per_second,
+            n_ctx,
+            rag_debug: Vec::new(),
+        })
     }
 
     pub fn ingest_raw(&mut self, filename: &str, content: &str) -> Result<()> {
@@ -256,6 +378,11 @@ impl Agent {
         self.memory.append_knowledge(entry.clone())?;
         self.knowledge_index.add_entry(entry)?;
         Ok(())
+    }
+
+    /// Persist buffered knowledge before recording that a source was learned.
+    pub fn flush_knowledge(&mut self) -> Result<()> {
+        self.memory.flush_knowledge()
     }
 
     /// Like `store_knowledge_direct` but skips entries already present with the

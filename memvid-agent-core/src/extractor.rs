@@ -37,6 +37,13 @@ pub fn extract_file(path: &Path) -> Result<ExtractedFile> {
 }
 
 pub fn extract_pdf(path: &Path) -> Result<ExtractedFile> {
+    // pdf-extract can panic on malformed PDFs (e.g. broken Unicode maps).
+    // A downloaded language resource must never terminate the whole backend.
+    std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| extract_pdf_inner(path)))
+        .map_err(|_| anyhow::anyhow!("PDF no compatible: {}", path.display()))?
+}
+
+fn extract_pdf_inner(path: &Path) -> Result<ExtractedFile> {
     let content = pdf_extract::extract_text(path)
         .map_err(|e| anyhow::anyhow!("PDF extraction failed: {}", e))?;
     let title = path.file_stem().map(|s| s.to_string_lossy().to_string());
@@ -47,7 +54,14 @@ pub fn extract_pdf(path: &Path) -> Result<ExtractedFile> {
     })
 }
 
+#[cfg(feature = "epub-support")]
 pub fn extract_epub(path: &Path) -> Result<ExtractedFile> {
+    std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| extract_epub_inner(path)))
+        .map_err(|_| anyhow::anyhow!("EPUB no compatible: {}", path.display()))?
+}
+
+#[cfg(feature = "epub-support")]
+fn extract_epub_inner(path: &Path) -> Result<ExtractedFile> {
     use epub::doc::EpubDoc;
 
     let mut doc = EpubDoc::new(path).map_err(|e| anyhow::anyhow!("Failed to open EPUB: {}", e))?;
@@ -73,6 +87,11 @@ pub fn extract_epub(path: &Path) -> Result<ExtractedFile> {
         title,
         format: Format::Epub,
     })
+}
+
+#[cfg(not(feature = "epub-support"))]
+pub fn extract_epub(_path: &Path) -> Result<ExtractedFile> {
+    anyhow::bail!("EPUB no está habilitado en esta compilación")
 }
 
 pub fn extract_text(content: &str, content_type: &str) -> String {

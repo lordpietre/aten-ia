@@ -14,6 +14,10 @@ categories = ["command-line-utilities", "science"]
 [lib]
 name = "memvid_agent_core"
 
+[features]
+default = ["epub-support"]
+epub-support = ["dep:epub"]
+
 [dependencies]
 memvid-core = "2.0.139"
 serde = { version = "1", features = ["derive"] }
@@ -31,7 +35,7 @@ libc = "0.2"
 dotenvy = "0.15"
 regex = "1"
 pdf-extract = "0.12"
-epub = "2"
+epub = { version = "2", optional = true }
 feed-rs = "2"
 
 [dev-dependencies]

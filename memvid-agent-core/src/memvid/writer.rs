@@ -7,7 +7,6 @@ use std::path::{Path, PathBuf};
 pub struct MemvidWriter {
     pub playlist: Playlist,
     current_segment_path: PathBuf,
-    current_segment_size: u64,
     pending_batches: Vec<ConversationBatch>,
     pending_knowledge: Vec<KnowledgeEntry>,
 }
@@ -20,7 +19,6 @@ impl MemvidWriter {
         Ok(Self {
             playlist,
             current_segment_path,
-            current_segment_size: 0,
             pending_batches: Vec::new(),
             pending_knowledge: Vec::new(),
         })
@@ -125,13 +123,10 @@ impl MemvidWriter {
         };
 
         self.playlist.add_segment(entry)?;
-        self.current_segment_size += temp_size;
-
-        // Roll segment if needed
-        if self.playlist.should_roll_segment(self.current_segment_size) {
-            self.current_segment_path = self.playlist.next_segment_path();
-            self.current_segment_size = 0;
-        }
+        // Every flush creates a complete new .mv2 file. Reusing the same path
+        // would overwrite the preceding segment and leave duplicate manifest
+        // entries pointing at the latest batch.
+        self.current_segment_path = self.playlist.next_segment_path();
 
         Ok(())
     }
@@ -321,6 +316,36 @@ mod tests {
         let manifest: crate::types::Manifest =
             serde_json::from_str(&std::fs::read_to_string(&manifest_path).unwrap()).unwrap();
         assert_eq!(manifest.conversation_segments.len(), 1);
+    }
+
+    #[test]
+    fn consecutive_flushes_preserve_each_conversation_segment() {
+        let dir = tempfile::tempdir().unwrap();
+        let config = WriterConfig {
+            data_dir: dir.path().to_path_buf(),
+            batch_size: 10,
+            ..Default::default()
+        };
+        let mut writer = MemvidWriter::init(config).unwrap();
+        let first = make_batch("first", 2);
+        let second = make_batch("second", 2);
+        writer.append_conversation(first.clone()).unwrap();
+        writer.flush().unwrap();
+        writer.append_conversation(second.clone()).unwrap();
+        writer.flush().unwrap();
+        let segments = &writer.playlist.manifest.conversation_segments;
+        assert_eq!(segments.len(), 2);
+        assert_ne!(segments[0].filename, segments[1].filename);
+        for (segment, expected) in segments.iter().zip([first.id, second.id]) {
+            let mut reader = crate::memvid::reader::Reader::open(
+                dir.path().join("conversations").join(&segment.filename),
+            )
+            .unwrap();
+            let frame = reader.enumerate().unwrap().remove(0);
+            let saved: ConversationBatch =
+                serde_json::from_str(&reader.read_text(frame.id).unwrap()).unwrap();
+            assert_eq!(saved.id, expected);
+        }
     }
 
     #[test]

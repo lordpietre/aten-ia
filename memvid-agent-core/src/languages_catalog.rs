@@ -5,11 +5,19 @@ use anyhow::{Context, Result};
 use regex::Regex;
 use serde::{Deserialize, Serialize};
 use std::path::Path;
+use std::time::Duration;
 use uuid::Uuid;
 
 const CATALOG_URL: &str = "https://raw.githubusercontent.com/EbookFoundation/free-programming-books/main/books/free-programming-books-langs.md";
 const CATALOG_CACHE_FILENAME: &str = "languages_catalog.json";
 const MAX_RESOURCE_BYTES: u64 = 5 * 1024 * 1024;
+
+fn download_agent() -> ureq::Agent {
+    let config = ureq::config::Config::builder()
+        .timeout_global(Some(Duration::from_secs(20)))
+        .build();
+    ureq::Agent::new_with_config(config)
+}
 
 fn fold_accents(s: &str) -> String {
     let mut out = String::with_capacity(s.len());
@@ -79,7 +87,8 @@ impl LanguagesCatalog {
     }
 
     fn fetch() -> Result<Self> {
-        let resp = ureq::get(CATALOG_URL)
+        let resp = download_agent()
+            .get(CATALOG_URL)
             .call()
             .context("Failed to fetch free-programming-books catalog")?;
 
@@ -163,7 +172,17 @@ pub fn download_language_resources(
     max_resources: usize,
 ) -> Result<Vec<KnowledgeEntry>> {
     let mut entries: Vec<KnowledgeEntry> = Vec::new();
-    let total = lang.resources.len().min(max_resources) as u64;
+    // Prefer text/HTML resources: large PDFs are slow to extract and some
+    // third-party PDFs have malformed Unicode maps. PDFs are still used when
+    // the language has no text resources.
+    let mut resources: Vec<_> = lang.resources.iter().collect();
+    resources.sort_by_key(|resource| {
+        let url = resource.url.to_lowercase();
+        let title = resource.title.to_lowercase();
+        (url.ends_with(".pdf") || url.ends_with(".epub") || title.contains("pdf")) as u8
+    });
+    let selected: Vec<_> = resources.into_iter().take(max_resources).collect();
+    let total = selected.len() as u64;
 
     let pb = if total > 0 {
         let bar = indicatif::ProgressBar::new(total);
@@ -179,12 +198,12 @@ pub fn download_language_resources(
         None
     };
 
-    for resource in lang.resources.iter().take(max_resources) {
+    for resource in selected {
         if let Some(ref bar) = pb {
             bar.set_message(format!("learn {} — {}", lang.name, resource.title));
         }
 
-        let resp = match ureq::get(&resource.url).call() {
+        let resp = match download_agent().get(&resource.url).call() {
             Ok(r) => r,
             Err(e) => {
                 if let Some(ref bar) = pb {
@@ -240,7 +259,12 @@ pub fn download_language_resources(
         }
 
         let text = if is_text {
-            let body = match resp.into_body().read_to_string() {
+            let body = match resp
+                .into_body()
+                .with_config()
+                .limit(MAX_RESOURCE_BYTES)
+                .read_to_string()
+            {
                 Ok(b) => b,
                 Err(e) => {
                     if let Some(ref bar) = pb {
@@ -258,7 +282,12 @@ pub fn download_language_resources(
                 body
             }
         } else {
-            let bytes = match resp.into_body().read_to_vec() {
+            let bytes = match resp
+                .into_body()
+                .with_config()
+                .limit(MAX_RESOURCE_BYTES)
+                .read_to_vec()
+            {
                 Ok(b) => b,
                 Err(e) => {
                     if let Some(ref bar) = pb {

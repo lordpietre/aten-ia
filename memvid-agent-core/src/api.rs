@@ -360,7 +360,7 @@ impl ApiServer {
                 );
             }
         };
-        let total_tokens = result.prompt_tokens + result.tokens_estimated;
+        let total_tokens = result.prompt_tokens + result.completion_tokens;
 
         json_response(
             200,
@@ -378,7 +378,7 @@ impl ApiServer {
                 }],
                 "usage": {
                     "prompt_tokens": result.prompt_tokens,
-                    "completion_tokens": result.tokens_estimated,
+                    "completion_tokens": result.completion_tokens,
                     "total_tokens": total_tokens,
                 }
             }),

@@ -1507,11 +1507,16 @@ fn generation_result_construction() {
     let result = GenerationResult {
         response: "hello".to_string(),
         prompt_tokens: 3,
+        completion_tokens: 2,
         tokens_estimated: 5,
+        elapsed_ms: 10,
+        tokens_per_second: 200.0,
+        n_ctx: 4096,
         rag_debug: Vec::new(),
     };
     assert_eq!(result.response, "hello");
     assert_eq!(result.prompt_tokens, 3);
+    assert_eq!(result.completion_tokens, 2);
     assert_eq!(result.tokens_estimated, 5);
 }
 
